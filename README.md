@@ -1,1 +1,176 @@
 # Chantier
+
+From "here's what I want done at home" to booked, qualified pros.
+
+Chantier lets Quebec homeowners turn any job around the house (a renovation, a landscaping project, regular house work) into a sequenced, trade-by-trade plan, then book site visits with small contractors. It is a back-end HTTP/JSON service called by a homeowner web app, a contractor dashboard and an AI planning agent.
+
+**Company:** Chantier, SOEN 387 Fall 2026, Section F
+**Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
+
+> **Status:** planning. No service code exists yet, so the run instructions below describe the target and do not work yet. Update this line as the project moves.
+
+## Deadlines
+
+Checkpoint deadlines are firm. Late submissions are not accepted.
+
+| Date | Checkpoint | Weight |
+|---|---|---|
+| Sept 24 | Proposal and pitch deck (done) | 5% |
+| **Nov 12** | **Milestone:** running service over its published contract, domain and data layers, contended resource protected under concurrency, authentication working, short progress demo | 5% |
+| Dec 1-3 | Live demo, short presentation, individual oral defense | 10% |
+| Dec 3 | Code freeze: GitHub tag named `final` and PDF report | - |
+
+## Tech stack
+
+Node.js 22, TypeScript, Express 5, PostgreSQL 16 (node-pg-migrate), Docker Compose, OpenAPI 3.1 (spec-first, Redocly lint, Swagger UI), Vitest and Supertest, Next.js for the test front end. Mailpit is the local mock messaging provider, with Twilio SendGrid/SMS in sandbox mode. The Anthropic Messages API generates plans.
+
+## Running it (target)
+
+```sh
+cp .env.example .env
+docker compose up
+```
+
+This should start `api`, `worker`, `postgres` and `mailpit`, run migrations and seed demo data, with nothing to install besides Docker.
+
+## Planned layout
+
+The layers are graded, so keep them in separate modules.
+
+```
+openapi/       The contract. Change this first.
+migrations/    Ordered node-pg-migrate migrations
+src/interface/ HTTP handlers. They only translate requests and responses.
+src/domain/    Business rules and per-user authorization
+src/data/      SQL and repositories
+src/worker/    Outbox sender, plan generator, hold-expiry sweeper
+tests/         Race, IDOR, idempotency, conformance
+scripts/       Race demo script
+web/           Next.js test front end
+docs/ai-log.md Running AI collaboration log
+```
+
+## The contract
+
+All paths are under `/v1`. Errors use `application/problem+json` with a stable `code`.
+
+| Operation | Caller | Purpose |
+|---|---|---|
+| `POST /projects` | Homeowner | Create a project from free text. Returns 202; the plan is generated asynchronously. |
+| `GET /projects/{id}` | Owner | Plan status (`pending`, `ready`, `failed`) and ordered tasks with trades |
+| `GET /contractors?trade=&region=` | Public, AI agent | Search. The only operation exposed to the agent as a tool. |
+| `GET /contractors/{id}/slots?from=&to=` | Public | Open site-visit slots in a date range |
+| `POST /contractors/me/slots` | Contractor | Publish availability. Requires `Idempotency-Key`. |
+| `POST /bookings` | Homeowner | Reserve one slot for one task. Requires `Idempotency-Key`. |
+| `POST /bookings/{id}/confirm`, `/decline` | Slot owner | Accept or refuse a pending booking. Declining releases the slot. |
+
+`POST /bookings` errors: `409 slot_unavailable`, `409 idempotency_key_reused`, `422 validation_error`, `401`, `404` (not found or not owned), `429 rate_limited`. A retry with the same key and body returns the original 201.
+
+**Planned backward-compatible change (required):** an optional `languages` array on contractor responses and an optional `?language=` search filter, in migration `003_contractor_languages`.
+
+## Core design
+
+**Contended resource: a contractor's visit slot.**
+- Claim the slot with one statement: `UPDATE slots SET status='held' ... WHERE id=$1 AND status='open' RETURNING id`. One row back means create the booking; zero rows means 409. Never read, check and then write.
+- A partial unique index on `bookings(slot_id) WHERE status IN ('pending_confirmation','confirmed')` is the backstop.
+- The idempotency row (caller, key, request hash, stored response) is written in the same transaction as the booking.
+- Confirm, decline and expire are all conditional, so only one can win.
+
+**Foreign integration: contractor notification.** The transaction that claims the slot also inserts an outbox row. A worker sends it, retrying with exponential backoff and jitter (about 6 attempts). If delivery ultimately fails, the hold expires, a sweeper cancels the booking and releases the slot, the homeowner is notified with alternatives, and the dead letter is flagged for a human.
+
+**LLM plan.** A worker generates the plan as JSON and validates it against a schema. If the call fails after retries, it falls back to a rule-based template and sets `plan_source: "template"`.
+
+**Auth.** Argon2id passwords, 15-minute RS256 JWTs and refresh tokens. Verify signature, `iss`, `aud` and `exp`; pin the algorithm to RS256; publish public keys with a `kid`. Roles are `homeowner` and `contractor`. A non-owned resource returns 404, not 403. The AI agent only gets the read-only search tool.
+
+**Stability.** Per-user token-bucket rate limiting backed by Postgres on `POST /projects` and `POST /bookings`, returning 429 with `Retry-After`.
+
+**Migrations.** `001_initial_schema`, `002_idempotency_and_outbox`, `003_contractor_languages`, then new numbered migrations for anything else, such as rate-limit state.
+
+## Open fixes to the proposal
+
+These are gaps found while reviewing the proposal against the course brief. Resolve each one in the contract or schema and tick it off.
+
+**Bugs in the design**
+- [ ] `hold_expires_at` is set on `slots`, but confirm checks it alongside a `bookings` status. Proposed: keep it on the booking, and have confirm, decline and expire each update booking and slot in one transaction.
+- [ ] Fifty requests from one user would hit the rate limiter. The race test needs 50 users, each with their own project and task, or a raised limit in test config.
+- [ ] Overlapping requests with the same idempotency key. Proposed: insert the key first under a unique `(caller, key)` constraint so the second request waits. Decide whether a 409 is stored for replay.
+- [ ] Holds can outlast a slot that starts within 24 hours. Proposed: expire at `min(now + 24h, startsAt)`.
+- [ ] One task can hold live bookings on several slots. Decide whether to allow it; a partial unique index on `task_id` would prevent it.
+
+**Missing from the contract**
+- [ ] `GET /bookings/{id}` (the `Location` header points to it) and a way for contractors to list pending bookings
+- [ ] Address and region on projects
+- [ ] Set contractor trades and regions; delete or move a slot
+
+**Required by the course brief, absent from the proposal**
+- [ ] Conformance check of the running service against the OpenAPI file (linting is not enough)
+- [ ] A naive read-then-write version that reproduces the double-booking, shown next to the fix
+- [ ] Written justification of optimistic vs. pessimistic control. The conditional `UPDATE` is a compare-and-set on `status`, with Postgres's row lock serializing writers.
+- [ ] Per-user authorization owned by the service layer, which passes the caller into scoped repository queries
+- [ ] Liveness and readiness checks; structured logs with a correlation ID
+- [ ] Idempotency key on the foreign call (Mailpit will not dedupe)
+- [ ] One error handler: never crash, never leak a stack trace, including on malformed JSON
+
+**Open question:** hold-then-confirm or final on creation. The current plan keeps the hold unless the committee said otherwise.
+
+## Roadmap
+
+**Before the Nov 12 milestone**
+- [ ] Finalize the OpenAPI contract
+- [ ] Repo scaffold, Docker Compose, migrations, seed data, health checks, logging
+- [ ] Auth: RS256 tokens, roles, error model
+- [ ] Projects, contractors, slots, conformance check
+- [ ] `POST /bookings`, confirm/decline, idempotency, race script, IDOR tests
+
+**Before the Dec 3 freeze**
+- [ ] Outbox and notification worker, hold-expiry compensation
+- [ ] LLM plan worker with template fallback
+- [ ] Rate limiting
+- [ ] Migration 003 and the `languages` change
+- [ ] Next.js test front end
+- [ ] Demo: full workflow, foreign integration succeeding, one failure handled (provider killed mid-demo), forged token rejected, race script
+- [ ] Two or three presentation slides; 5-7 page PDF report; `final` tag
+
+## Who owns what
+
+Every founder must still be able to explain and change any part of the service.
+
+| Founder | Milestone (Nov 12) | Final (Dec 3) |
+|---|---|---|
+| Andrew Ungureanu | Repo scaffold, Docker Compose, schema migration 001, error handler, health checks, correlation-ID logs, auth | Rate limiting, demo run-through, report assembly |
+| Mohamad Addasi | OpenAPI contract, conformance check, contractor search, cross-user (IDOR) tests | LLM plan worker with template fallback, `languages` change (migration 003) |
+| Anthony Lim | Projects and tasks, slot publishing and listing, seed data | Next.js test front end |
+| Mijan Ullah | `POST /bookings`, confirm/decline, idempotency (migration 002), race script | Outbox worker, retries, hold-expiry compensation |
+
+Each founder writes the report section for their own area and adds their own AI log examples.
+
+## Working rules (founders and AI assistants)
+
+### Commits
+- Every founder must have commits under their **own GitHub account**. The history is graded evidence of who did what, so never land a teammate's work under another account.
+- Make **many small commits**, each covering one concern. Never one big upload.
+- Message format: `type(scope): summary`, for example `feat(bookings): claim slot with conditional update`. Types: `feat`, `fix`, `test`, `docs`, `chore`, `refactor`.
+- Work on a branch and merge to `main` through a pull request.
+- AI assistants commit or push only when a founder asks.
+- Never commit secrets, `.env` files, keys, database URLs, `node_modules` or build output.
+- Keep the `.gitignore` accurate. Only `.env.example`, with no real values, is committed.
+
+### Code
+- Write the contract first: update `openapi/` before changing the behaviour it describes.
+- Handlers only translate. Business rules and authorization live in `src/domain/`, and SQL lives in `src/data/`.
+- Every query on user-owned data is scoped to the caller.
+- Configuration comes from environment variables. No debug mode in the production run configuration.
+- Every state-changing operation a client may retry takes an `Idempotency-Key`.
+
+### Check most carefully
+AI output in these areas is often plausible and subtly wrong. Write the test before trusting the code, and verify against the course material and official specs.
+- Slot claim transaction (read-then-write looks correct and is exactly the race)
+- Idempotency table: key scope, request hash, same transaction
+- Ownership filters on every query
+- JWT verification options: algorithm pinning, audience
+
+### Oral defense
+Each founder can be pointed at any code and asked to explain it and change it live. This gates the whole project mark, and code you cannot explain earns no credit. Don't merge what you don't understand. AI assistants should keep changes small and explain concurrency, idempotency and auth code as they write it.
+
+### AI collaboration log
+The report needs 3-5 examples: the prompt, what the AI produced, what you changed and why, focused on where it was wrong, incomplete or insecure. Add real cases to `docs/ai-log.md` when they happen.
