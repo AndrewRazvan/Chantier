@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** planning. No service code exists yet, so the run instructions below describe the target and do not work yet. Update this line as the project moves.
+> **Status:** foundation running: containers, migrations, config, logging, error model and health checks. Migration 001 only has `users` so far, and no `/v1` features exist yet. Update this line as the project moves.
 
 ## Deadlines
 
