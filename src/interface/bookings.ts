@@ -24,5 +24,13 @@ export function bookingRoutes(service: BookingService, tokens: TokenService): Ro
     res.json(await service.find(getCaller(res), req.params.bookingId));
   });
 
+  router.post('/bookings/:bookingId/confirm', authenticated, async (req, res) => {
+    res.json(await service.confirm(getCaller(res), req.params.bookingId));
+  });
+
+  router.post('/bookings/:bookingId/decline', authenticated, async (req, res) => {
+    res.json(await service.decline(getCaller(res), req.params.bookingId));
+  });
+
   return router;
 }

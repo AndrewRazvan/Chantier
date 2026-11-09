@@ -9,6 +9,8 @@ export type BookingStatus =
   | 'expired'
   | 'cancelled';
 
+export type SlotStatus = 'open' | 'held' | 'booked';
+
 /** A booking as the contract describes it. Times are ISO 8601 strings. */
 export interface Booking {
   id: string;
@@ -64,6 +66,19 @@ export interface BookingTransaction {
   /** The new booking's id, or which live-booking rule the database refused. */
   insertBooking(booking: NewBooking): Promise<string | 'slot_taken' | 'task_taken'>;
   findBooking(bookingId: string, partyId: string): Promise<Booking | null>;
+  /**
+   * Moves a pending booking on the contractor's own slot to `status` in one statement,
+   * only if its hold is still live at `holdLiveAt` when that is given. Returns the
+   * booking's slot id, or null when nothing changed.
+   */
+  settlePendingBooking(
+    bookingId: string,
+    contractorUserId: string,
+    status: 'confirmed' | 'declined',
+    holdLiveAt: Date | null,
+  ): Promise<string | null>;
+  /** Moves the slot from `from` to `to` in one statement. False when it was not in `from`. */
+  moveSlot(slotId: string, from: SlotStatus, to: SlotStatus): Promise<boolean>;
 }
 
 export interface BookingStore {
@@ -220,5 +235,54 @@ export class BookingService {
       throw notFound();
     }
     return booking;
+  }
+
+  /** The slot owner accepts. Only while the booking is pending and its hold is live. */
+  confirm(caller: Caller, bookingId: unknown): Promise<Booking> {
+    return this.settle(caller, bookingId, 'confirmed', 'booked');
+  }
+
+  /** The slot owner refuses, which opens the slot again. Only while the booking is pending. */
+  decline(caller: Caller, bookingId: unknown): Promise<Booking> {
+    return this.settle(caller, bookingId, 'declined', 'open');
+  }
+
+  /**
+   * Confirm, decline and hold expiry each change a booking only from pending, in one
+   * conditional statement, so when they race exactly one of them takes effect.
+   */
+  private async settle(
+    caller: Caller,
+    bookingId: unknown,
+    outcome: 'confirmed' | 'declined',
+    slotOutcome: SlotStatus,
+  ): Promise<Booking> {
+    requireRole(caller, 'contractor');
+    const id = readPathId(bookingId);
+    const holdLiveAt = outcome === 'confirmed' ? this.now() : null;
+
+    return this.store.transaction(async (tx) => {
+      const slotId = await tx.settlePendingBooking(id, caller.id, outcome, holdLiveAt);
+      if (slotId && !(await tx.moveSlot(slotId, 'held', slotOutcome))) {
+        throw new Error(`slot ${slotId} of a pending booking was not held`);
+      }
+
+      const booking = await tx.findBooking(id, caller.id);
+      if (!booking) {
+        throw notFound();
+      }
+      // A repeated call that already succeeded gets the same answer, so it is safe to retry.
+      if (booking.status !== outcome) {
+        throw new ProblemError(
+          409,
+          'booking_not_pending',
+          'This booking is no longer waiting for an answer',
+          booking.status === 'pending_confirmation'
+            ? 'the hold on this booking has expired'
+            : `the booking is already ${booking.status}`,
+        );
+      }
+      return booking;
+    });
   }
 }

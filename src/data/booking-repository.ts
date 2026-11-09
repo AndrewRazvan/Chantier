@@ -5,6 +5,7 @@ import type {
   BookingStore,
   BookingTransaction,
   NewBooking,
+  SlotStatus,
   SlotToBook,
   StoredResponse,
 } from '../domain/booking-service.js';
@@ -173,6 +174,32 @@ class PgBookingTransaction implements BookingTransaction {
 
   findBooking(bookingId: string, partyId: string): Promise<Booking | null> {
     return selectBooking(this.client, bookingId, partyId);
+  }
+
+  async settlePendingBooking(
+    bookingId: string,
+    contractorUserId: string,
+    status: 'confirmed' | 'declined',
+    holdLiveAt: Date | null,
+  ): Promise<string | null> {
+    const { rows } = await this.client.query<{ slot_id: string }>(
+      `UPDATE bookings b SET status = $3
+       FROM slots s JOIN contractors c ON c.id = s.contractor_id
+       WHERE b.id = $1 AND s.id = b.slot_id AND c.user_id = $2
+         AND b.status = 'pending_confirmation'
+         AND ($4::timestamptz IS NULL OR b.hold_expires_at > $4)
+       RETURNING b.slot_id`,
+      [bookingId, contractorUserId, status, holdLiveAt],
+    );
+    return rows[0]?.slot_id ?? null;
+  }
+
+  async moveSlot(slotId: string, from: SlotStatus, to: SlotStatus): Promise<boolean> {
+    const { rowCount } = await this.client.query(
+      `UPDATE slots SET status = $3 WHERE id = $1 AND status = $2`,
+      [slotId, from, to],
+    );
+    return rowCount === 1;
   }
 }
 
