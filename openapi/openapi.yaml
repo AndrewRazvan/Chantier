@@ -1,0 +1,68 @@
+openapi: 3.1.0
+info:
+  title: Chantier API
+  version: 0.1.0
+  description: Planning and booking service for jobs around the house.
+servers:
+  - url: http://localhost:3000
+    description: Local Docker Compose
+security: []
+tags:
+  - name: operations
+    description: Service health
+paths:
+  /healthz:
+    get:
+      operationId: getLiveness
+      summary: Liveness check
+      tags: [operations]
+      responses:
+        '200':
+          description: The process is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Readiness check
+      tags: [operations]
+      responses:
+        '200':
+          description: The service can reach its database.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          description: The database is unreachable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          description: Stable machine-readable error code.
+        detail:
+          type: string
+        correlationId:
+          type: string
