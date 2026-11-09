@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** foundation and authentication running. Migration 001 has `users` and `refresh_tokens` so far, and no other `/v1` features exist yet. Update this line as the project moves.
+> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, but only the auth endpoints exist under `/v1` so far. The test front end uses real accounts and sample data for the rest. Update this line as the project moves.
 
 ## Deadlines
 
@@ -32,6 +32,16 @@ docker compose up
 ```
 
 This should start `api`, `worker`, `postgres` and `mailpit`, run migrations and seed demo data, with nothing to install besides Docker.
+
+To run the test front end at http://localhost:3001, with the API running:
+
+```sh
+cd web
+npm install
+npm run dev
+```
+
+Accounts use the real API. Everything else reads from `web/lib/sample-data.ts`, so replace each function there with an API call as its endpoint lands, then remove the footer note in `web/app/layout.tsx`.
 
 ## Planned layout
 
@@ -66,7 +76,7 @@ All paths are under `/v1`. Errors use `application/problem+json` with a stable `
 
 `POST /bookings` errors: `409 slot_unavailable`, `409 idempotency_key_reused`, `422 validation_error`, `401`, `404` (not found or not owned), `429 rate_limited`. A retry with the same key and body returns the original 201.
 
-**Planned backward-compatible change (required):** an optional `languages` array on contractor responses and an optional `?language=` search filter, in migration `003_contractor_languages`.
+**Planned backward-compatible change (required):** an optional `languages` array on contractor responses and an optional `?language=` search filter, in migration `005_contractor_languages`.
 
 ## Core design
 
@@ -84,18 +94,18 @@ All paths are under `/v1`. Errors use `application/problem+json` with a stable `
 
 **Stability.** Per-user token-bucket rate limiting backed by Postgres on `POST /projects` and `POST /bookings`, returning 429 with `Retry-After`.
 
-**Migrations.** `001_initial_schema`, `002_idempotency_and_outbox`, `003_contractor_languages`, then new numbered migrations for anything else, such as rate-limit state.
+**Migrations.** `001_initial_schema`, `002_contractors`, `003_projects_slots_bookings`, `004_idempotency_and_outbox`, `005_contractor_languages`, then new numbered migrations for anything else, such as rate-limit state.
 
 ## Open fixes to the proposal
 
 These are gaps found while reviewing the proposal against the course brief. Resolve each one in the contract or schema and tick it off.
 
 **Bugs in the design**
-- [ ] `hold_expires_at` is set on `slots`, but confirm checks it alongside a `bookings` status. Proposed: keep it on the booking, and have confirm, decline and expire each update booking and slot in one transaction.
+- [x] `hold_expires_at` is set on `slots`, but confirm checks it alongside a `bookings` status. Proposed: keep it on the booking, and have confirm, decline and expire each update booking and slot in one transaction.
 - [ ] Fifty requests from one user would hit the rate limiter. The race test needs 50 users, each with their own project and task, or a raised limit in test config.
 - [ ] Overlapping requests with the same idempotency key. Proposed: insert the key first under a unique `(caller, key)` constraint so the second request waits. Decide whether a 409 is stored for replay.
 - [ ] Holds can outlast a slot that starts within 24 hours. Proposed: expire at `min(now + 24h, startsAt)`.
-- [ ] One task can hold live bookings on several slots. Decide whether to allow it; a partial unique index on `task_id` would prevent it.
+- [x] One task can hold live bookings on several slots. Decided: not allowed, enforced by a partial unique index on `task_id`.
 
 **Missing from the contract**
 - [ ] `GET /bookings/{id}` (the `Location` header points to it) and a way for contractors to list pending bookings
@@ -126,7 +136,7 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 - [ ] Outbox and notification worker, hold-expiry compensation
 - [ ] LLM plan worker with template fallback
 - [ ] Rate limiting
-- [ ] Migration 003 and the `languages` change
+- [ ] Migration 005 and the `languages` change
 - [ ] Next.js test front end
 - [ ] Demo: full workflow, foreign integration succeeding, one failure handled (provider killed mid-demo), forged token rejected, race script
 - [ ] Two or three presentation slides; 5-7 page PDF report; `final` tag
@@ -138,9 +148,9 @@ Every founder must still be able to explain and change any part of the service.
 | Founder | Milestone (Nov 12) | Final (Dec 3) |
 |---|---|---|
 | Andrew Ungureanu | Repo scaffold, Docker Compose, schema migration 001, error handler, health checks, correlation-ID logs, auth, cross-user (IDOR) tests | Rate limiting, hold expiry and compensation, forged-token demo, security self-review, demo run-through, report assembly |
-| Mohamad Addasi | OpenAPI contract, conformance check, contractor search | LLM plan worker with template fallback, `languages` change (migration 003) |
+| Mohamad Addasi | OpenAPI contract, conformance check, contractor search | LLM plan worker with template fallback, `languages` change (migration 005) |
 | Anthony Lim | Projects and tasks, slot publishing and listing, seed data | Next.js test front end |
-| Mijan Ullah | `POST /bookings`, confirm/decline, idempotency (migration 002), race script | Outbox worker, retries, notification failure handling |
+| Mijan Ullah | `POST /bookings`, confirm/decline, idempotency (migration 004), race script | Outbox worker, retries, notification failure handling |
 
 Each founder writes the report section for their own area and adds their own AI log examples.
 
