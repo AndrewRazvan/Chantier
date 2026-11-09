@@ -407,6 +407,11 @@ paths:
               description: URL of the new booking.
               schema:
                 type: string
+            Idempotency-Replayed:
+              description: Present when this is the stored response to an earlier request with the same key.
+              schema:
+                type: string
+                const: 'true'
           content:
             application/json:
               schema:
@@ -433,9 +438,10 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           description: |
-            `validation_error`: a malformed field, a task that is not in the project,
-            a task that already has a live booking, a slot in the past, or a contractor
-            whose trade does not match the task.
+            `validation_error`: a missing or malformed `Idempotency-Key`, a malformed field,
+            a task that is not in the project, a task that already has a live booking,
+            a slot that has already started, or a contractor whose trade does not match
+            the task.
           content:
             application/problem+json:
               schema:
@@ -601,7 +607,10 @@ components:
       description: |
         A unique value chosen by the client, such as a UUID, scoped to the caller.
         Reusing it with the same body replays the original response; reusing it with a
-        different body returns 409 `idempotency_key_reused`.
+        different body returns 409 `idempotency_key_reused`. A duplicate sent while the
+        first request is still running waits for it, then replays its response. Only
+        successful responses are stored, so a request that failed may be retried with
+        the same key and is evaluated again.
       schema:
         type: string
         minLength: 8
@@ -950,7 +959,9 @@ components:
         holdExpiresAt:
           type: string
           format: date-time
-          description: When an unconfirmed hold lapses and the slot is released.
+          description: |
+            When an unconfirmed hold lapses and the slot is released: 24 hours after the
+            booking was made, or when the slot starts if that is sooner.
         createdAt:
           type: string
           format: date-time
