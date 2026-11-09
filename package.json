@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint:openapi": "redocly lint openapi/openapi.yaml",
+    "conformance": "tsx tests/conformance/run.ts",
     "keys": "tsx --env-file=.env src/tools/generate-jwt-key.ts"
   },
   "dependencies": {
