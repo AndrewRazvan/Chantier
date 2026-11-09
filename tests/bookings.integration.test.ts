@@ -9,6 +9,7 @@ import { BookingService } from '../src/domain/booking-service.js';
 import type { ContractorService } from '../src/domain/contractor-service.js';
 import type { Role } from '../src/domain/token-service.js';
 import { createApp } from '../src/interface/app.js';
+import { Contract } from './conformance/contract.js';
 import { createTestTokens } from './support.js';
 
 // Needs a migrated Postgres, like the other integration tests.
@@ -471,5 +472,41 @@ describe.skipIf(!url)('bookings against Postgres', async () => {
       const { booking } = await booked();
       expect((await request(app).post(`/v1/bookings/${booking.id}/confirm`)).status).toBe(401);
     });
+  });
+
+  it('answers every booking operation in the shape the contract documents', async () => {
+    const contract = Contract.load('openapi/openapi.yaml');
+    const problems: string[] = [];
+    const check = (method: string, path: string, res: request.Response) =>
+      problems.push(
+        ...contract.check(method, path, res.status, res.headers['content-type'] ?? '', res.body),
+      );
+    const settle = (action: string, token: string, id: string) =>
+      request(app).post(`/v1/bookings/${id}/${action}`).set('Authorization', `Bearer ${token}`);
+
+    const { homeowner, contractor, body } = await scene();
+    const created = await book(homeowner.token, body).expect(201);
+    const id = created.body.id as string;
+    check('post', '/v1/bookings', created);
+    check('post', '/v1/bookings', await book(homeowner.token, body).expect(409));
+    check('post', '/v1/bookings', await book((await newUser('homeowner')).token, body).expect(404));
+    check('post', '/v1/bookings', await book(contractor.token, body).expect(403));
+    check('post', '/v1/bookings', await book(homeowner.token, {}).expect(422));
+    check('post', '/v1/bookings', await request(app).post('/v1/bookings').send(body).expect(401));
+
+    const item = '/v1/bookings/{bookingId}';
+    const read = (token: string, bookingId: string) =>
+      request(app).get(`/v1/bookings/${bookingId}`).set('Authorization', `Bearer ${token}`);
+    check('get', item, await read(contractor.token, id).expect(200));
+    check('get', item, await read(homeowner.token, randomUUID()).expect(404));
+
+    check('post', `${item}/confirm`, await settle('confirm', homeowner.token, id).expect(403));
+    check('post', `${item}/confirm`, await settle('confirm', contractor.token, randomUUID()).expect(404));
+    check('post', `${item}/confirm`, await settle('confirm', contractor.token, id).expect(200));
+    check('post', `${item}/decline`, await settle('decline', contractor.token, id).expect(409));
+    const other = await booked();
+    check('post', `${item}/decline`, await settle('decline', other.contractor.token, other.booking.id).expect(200));
+
+    expect(problems).toEqual([]);
   });
 });
