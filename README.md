@@ -94,6 +94,8 @@ All paths are under `/v1`. Errors use `application/problem+json` with a stable `
 
 **Stability.** Per-user token-bucket rate limiting backed by Postgres on `POST /projects` and `POST /bookings`, returning 429 with `Retry-After`.
 
+**Schema.** See the [schema diagram](docs/schema.png) for the tables, their relationships and the rules the database enforces.
+
 **Migrations.** `001_initial_schema`, `002_contractors`, `003_projects_slots_bookings`, `004_idempotency_and_outbox`, `005_contractor_languages`, then new numbered migrations for anything else, such as rate-limit state.
 
 ## Open fixes to the proposal
