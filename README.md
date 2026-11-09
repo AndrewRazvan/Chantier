@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, but only the auth endpoints exist under `/v1` so far. The test front end uses real accounts and sample data for the rest. Update this line as the project moves.
+> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth and contractor search (`GET /v1/contractors`) are built; projects, slots and bookings are contracted but not built yet. The test front end uses real accounts and sample data for the rest. Update this line as the project moves.
 
 ## Deadlines
 
@@ -42,6 +42,14 @@ npm run dev
 ```
 
 Accounts use the real API. Everything else reads from `web/lib/sample-data.ts`, so replace each function there with an API call as its endpoint lands, then remove the footer note in `web/app/layout.tsx`.
+
+To check the running service against the contract, with the API running:
+
+```sh
+npm run conformance
+```
+
+It calls every built operation, validates each response against `openapi/openapi.yaml`, and lists the operations it does not exercise yet. Add checks to `tests/conformance/run.ts` as endpoints land. Each run registers two throwaway accounts. `npm run lint:openapi` only lints the file; it does not test the service.
 
 ## Planned layout
 
@@ -110,12 +118,12 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 - [x] One task can hold live bookings on several slots. Decided: not allowed, enforced by a partial unique index on `task_id`.
 
 **Missing from the contract**
-- [ ] `GET /bookings/{id}` (the `Location` header points to it) and a way for contractors to list pending bookings
-- [ ] Address and region on projects
+- [x] `GET /bookings/{id}` (the `Location` header points to it) and a way for contractors to list pending bookings. In the contract as `GET /bookings/{id}` and `GET /bookings?status=pending_confirmation`.
+- [x] Address and region on projects
 - [ ] Set contractor trades and regions; delete or move a slot
 
 **Required by the course brief, absent from the proposal**
-- [ ] Conformance check of the running service against the OpenAPI file (linting is not enough)
+- [x] Conformance check of the running service against the OpenAPI file (linting is not enough): `npm run conformance`
 - [ ] A naive read-then-write version that reproduces the double-booking, shown next to the fix
 - [ ] Written justification of optimistic vs. pessimistic control. The conditional `UPDATE` is a compare-and-set on `status`, with Postgres's row lock serializing writers.
 - [ ] Per-user authorization owned by the service layer, which passes the caller into scoped repository queries
@@ -128,7 +136,7 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 ## Roadmap
 
 **Before the Nov 12 milestone**
-- [ ] Finalize the OpenAPI contract
+- [x] Finalize the OpenAPI contract
 - [ ] Repo scaffold, Docker Compose, migrations, seed data, health checks, logging
 - [ ] Auth: RS256 tokens, roles, error model
 - [ ] Projects, contractors, slots, conformance check
