@@ -16,7 +16,7 @@ const tokens = await createTestTokens();
 const app = createApp({
   db: { ping: async () => undefined },
   logger,
-  authService: {} as AuthService,
+  authService: { describeCaller: async (caller: unknown) => caller } as unknown as AuthService,
   tokens,
 });
 

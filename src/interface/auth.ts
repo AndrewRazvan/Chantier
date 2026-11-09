@@ -48,8 +48,8 @@ export function authRoutes(service: AuthService, tokens: TokenService): Router {
     res.set('Cache-Control', 'no-store').json(await service.refresh(req.body));
   });
 
-  router.get('/me', requireAuth(tokens), (_req, res) => {
-    res.json(getCaller(res));
+  router.get('/me', requireAuth(tokens), async (_req, res) => {
+    res.json(await service.describeCaller(getCaller(res)));
   });
 
   return router;

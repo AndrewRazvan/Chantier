@@ -47,7 +47,8 @@ describe.skipIf(!url)('auth against Postgres', async () => {
 
   it('registers, logs in and identifies the caller', async () => {
     const email = newEmail();
-    const created = await register(email, { role: 'contractor' });
+    const contractor = { companyName: 'Plomberie Test', trade: 'plumbing', regions: ['Laval'] };
+    const created = await register(email, { role: 'contractor', contractor });
     expect(created.status).toBe(201);
     expect(created.body).toEqual({ id: expect.any(String), email, role: 'contractor' });
 
@@ -58,7 +59,53 @@ describe.skipIf(!url)('auth against Postgres', async () => {
     const me = await request(app)
       .get('/v1/me')
       .set('Authorization', `Bearer ${session.body.accessToken}`);
-    expect(me.body).toEqual({ id: created.body.id, role: 'contractor' });
+    expect(me.body).toEqual({ id: created.body.id, role: 'contractor', contractor });
+  });
+
+  it('gives homeowners no contractor profile', async () => {
+    const { accessToken } = await signedIn();
+    const me = await request(app).get('/v1/me').set('Authorization', `Bearer ${accessToken}`);
+    expect(me.body.contractor).toBeNull();
+  });
+
+  describe('contractor profile', () => {
+    const valid = { companyName: 'Peinture Test', trade: 'painting', regions: ['Laval'] };
+
+    it.each([
+      ['no profile', undefined],
+      ['blank company', { ...valid, companyName: '   ' }],
+      ['unknown trade', { ...valid, trade: 'astrology' }],
+      ['no regions', { ...valid, regions: [] }],
+      ['unknown region', { ...valid, regions: ['Atlantis'] }],
+      ['regions not a list', { ...valid, regions: 'Laval' }],
+    ])('rejects %s and creates no account', async (_name, contractor) => {
+      const email = newEmail();
+      const res = await register(email, { role: 'contractor', contractor });
+      expect(res.status).toBe(422);
+      await login(email).expect(401);
+    });
+
+    it('removes duplicate regions', async () => {
+      const email = newEmail();
+      const contractor = { ...valid, regions: ['Laval', 'Laval'] };
+      const created = await register(email, { role: 'contractor', contractor }).expect(201);
+      const { rows } = await db.pool.query(`SELECT regions FROM contractors WHERE user_id = $1`, [
+        created.body.id,
+      ]);
+      expect(rows[0].regions).toEqual(['Laval']);
+    });
+
+    it('leaves no second profile when the email is already taken', async () => {
+      const email = newEmail();
+      await register(email, { role: 'contractor', contractor: valid }).expect(201);
+      await register(email, { role: 'contractor', contractor: valid }).expect(409);
+      const { rows } = await db.pool.query(
+        `SELECT count(*)::int AS total FROM contractors c
+         JOIN users u ON u.id = c.user_id WHERE u.email = $1`,
+        [email],
+      );
+      expect(rows[0].total).toBe(1);
+    });
   });
 
   it('stores an Argon2id hash and never returns it', async () => {

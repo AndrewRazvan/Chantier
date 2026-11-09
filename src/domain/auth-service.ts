@@ -19,10 +19,38 @@ export interface NewRefreshToken {
   expiresAt: Date;
 }
 
+export const TRADES = [
+  'demolition',
+  'plumbing',
+  'electrical',
+  'drywall',
+  'finishing',
+  'grading',
+  'patio',
+  'landscaping',
+  'junk removal',
+  'painting',
+  'cleaning',
+];
+
+export const REGIONS = ['Montréal', 'Laval', 'Longueuil', 'Québec'];
+
+export interface ContractorProfile {
+  companyName: string;
+  trade: string;
+  regions: string[];
+}
+
 export interface AuthStore {
-  /** Returns null when the email is already registered. */
-  createUser(email: string, passwordHash: string, role: Role): Promise<UserRecord | null>;
+  /** Creates the account and any contractor profile together. Returns null when the email is taken. */
+  createUser(
+    email: string,
+    passwordHash: string,
+    role: Role,
+    contractor: ContractorProfile | null,
+  ): Promise<UserRecord | null>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
+  findContractorProfile(userId: string): Promise<ContractorProfile | null>;
   saveRefreshToken(userId: string, familyId: string, token: NewRefreshToken): Promise<void>;
   /** Atomically swaps a valid token for a new one. Returns null when it cannot be used. */
   rotateRefreshToken(tokenHash: string, replacement: NewRefreshToken): Promise<Caller | null>;
@@ -60,6 +88,25 @@ function readCredentials(body: unknown): { email: string; password: string } {
   return { email: email.toLowerCase(), password };
 }
 
+function readContractorProfile(value: unknown): ContractorProfile {
+  const { companyName, trade, regions } = (value ?? {}) as Record<string, unknown>;
+  const name = typeof companyName === 'string' ? companyName.trim() : '';
+  if (name.length < 2 || name.length > 120) {
+    throw invalidInput('contractor.companyName must be 2 to 120 characters');
+  }
+  if (typeof trade !== 'string' || !TRADES.includes(trade)) {
+    throw invalidInput(`contractor.trade must be one of: ${TRADES.join(', ')}`);
+  }
+  if (
+    !Array.isArray(regions) ||
+    regions.length === 0 ||
+    !regions.every((region) => REGIONS.includes(region))
+  ) {
+    throw invalidInput(`contractor.regions must list at least one of: ${REGIONS.join(', ')}`);
+  }
+  return { companyName: name, trade, regions: [...new Set<string>(regions)] };
+}
+
 export class AuthService {
   // Compared against when the email is unknown, so both login failures take similar time.
   private readonly decoyHash = argon2.hash(randomUUID(), { type: argon2.argon2id });
@@ -71,7 +118,7 @@ export class AuthService {
 
   async register(body: unknown): Promise<Caller & { email: string }> {
     const { email, password } = readCredentials(body);
-    const { role } = (body ?? {}) as Record<string, unknown>;
+    const { role, contractor } = (body ?? {}) as Record<string, unknown>;
     if (password.length < MIN_PASSWORD_LENGTH) {
       throw invalidInput(`password must be at least ${MIN_PASSWORD_LENGTH} characters`);
     }
@@ -79,8 +126,10 @@ export class AuthService {
       throw invalidInput(`role must be one of: ${ROLES.join(', ')}`);
     }
 
+    const profile = role === 'contractor' ? readContractorProfile(contractor) : null;
+
     const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
-    const user = await this.store.createUser(email, passwordHash, role as Role);
+    const user = await this.store.createUser(email, passwordHash, role as Role, profile);
     if (!user) {
       throw new ProblemError(409, 'email_taken', 'This email is already registered');
     }
@@ -113,6 +162,12 @@ export class AuthService {
       throw new ProblemError(401, 'invalid_refresh_token', 'Refresh token is invalid or expired');
     }
     return this.session(caller, next.value);
+  }
+
+  async describeCaller(caller: Caller): Promise<Caller & { contractor: ContractorProfile | null }> {
+    const contractor =
+      caller.role === 'contractor' ? await this.store.findContractorProfile(caller.id) : null;
+    return { ...caller, contractor };
   }
 
   private newRefreshToken() {

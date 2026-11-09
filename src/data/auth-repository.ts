@@ -1,5 +1,10 @@
 import type pg from 'pg';
-import type { AuthStore, NewRefreshToken, UserRecord } from '../domain/auth-service.js';
+import type {
+  AuthStore,
+  ContractorProfile,
+  NewRefreshToken,
+  UserRecord,
+} from '../domain/auth-service.js';
 import type { Caller, Role } from '../domain/token-service.js';
 
 const UNIQUE_VIOLATION = '23505';
@@ -21,20 +26,49 @@ const toUser = (row: UserRow): UserRecord => ({
 export class AuthRepository implements AuthStore {
   constructor(private readonly pool: pg.Pool) {}
 
-  async createUser(email: string, passwordHash: string, role: Role): Promise<UserRecord | null> {
+  async createUser(
+    email: string,
+    passwordHash: string,
+    role: Role,
+    contractor: ContractorProfile | null,
+  ): Promise<UserRecord | null> {
+    const client = await this.pool.connect();
     try {
-      const { rows } = await this.pool.query<UserRow>(
+      await client.query('BEGIN');
+      const { rows } = await client.query<UserRow>(
         `INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3)
          RETURNING id, email, password_hash, role`,
         [email, passwordHash, role],
       );
-      return toUser(rows[0]!);
+      const user = toUser(rows[0]!);
+      if (contractor) {
+        await client.query(
+          `INSERT INTO contractors (user_id, company_name, trade, regions)
+           VALUES ($1, $2, $3, $4)`,
+          [user.id, contractor.companyName, contractor.trade, contractor.regions],
+        );
+      }
+      await client.query('COMMIT');
+      return user;
     } catch (error) {
+      await client.query('ROLLBACK');
       if ((error as { code?: string }).code === UNIQUE_VIOLATION) {
         return null;
       }
       throw error;
+    } finally {
+      client.release();
     }
+  }
+
+  async findContractorProfile(userId: string): Promise<ContractorProfile | null> {
+    const { rows } = await this.pool.query<{
+      company_name: string;
+      trade: string;
+      regions: string[];
+    }>(`SELECT company_name, trade, regions FROM contractors WHERE user_id = $1`, [userId]);
+    const row = rows[0];
+    return row ? { companyName: row.company_name, trade: row.trade, regions: row.regions } : null;
   }
 
   async findUserByEmail(email: string): Promise<UserRecord | null> {
