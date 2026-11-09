@@ -1,13 +1,28 @@
-import { loadConfig } from './config.js';
+import { readFileSync } from 'node:fs';
+import { loadAuthConfig, loadConfig } from './config.js';
+import { AuthRepository } from './data/auth-repository.js';
 import { createDatabase } from './data/db.js';
+import { AuthService } from './domain/auth-service.js';
+import { TokenService } from './domain/token-service.js';
 import { createApp } from './interface/app.js';
 import { createLogger } from './logger.js';
 
 const config = loadConfig();
+const authConfig = loadAuthConfig();
 const logger = createLogger(config.logLevel, 'api');
 const db = createDatabase(config.databaseUrl);
 
-const server = createApp({ db, logger }).listen(config.port, () => {
+const tokens = await TokenService.create({
+  privateKeyPem: readFileSync(authConfig.privateKeyFile, 'utf8'),
+  retiredPublicKeyPem: authConfig.retiredPublicKeyFile
+    ? readFileSync(authConfig.retiredPublicKeyFile, 'utf8')
+    : undefined,
+  issuer: authConfig.issuer,
+  audience: authConfig.audience,
+});
+const authService = new AuthService(new AuthRepository(db.pool), tokens);
+
+const server = createApp({ db, logger, authService, tokens }).listen(config.port, () => {
   logger.info({ port: config.port }, 'api listening');
 });
 

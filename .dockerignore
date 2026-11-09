@@ -7,4 +7,5 @@ coverage
 !.env.example
 *.pem
 *.key
+keys
 web

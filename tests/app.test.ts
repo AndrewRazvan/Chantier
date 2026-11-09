@@ -1,12 +1,15 @@
 import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import type { AuthService } from '../src/domain/auth-service.js';
 import { createApp } from '../src/interface/app.js';
 import { errorHandler } from '../src/interface/errors.js';
+import { createTestTokens } from './support.js';
 
 const logger = pino({ level: 'silent' });
 const healthyDb = { ping: async () => undefined };
-const app = createApp({ db: healthyDb, logger });
+const auth = { authService: {} as AuthService, tokens: await createTestTokens() };
+const app = createApp({ db: healthyDb, logger, ...auth });
 
 describe('health checks', () => {
   it('reports liveness', async () => {
@@ -23,6 +26,7 @@ describe('health checks', () => {
     const failing = createApp({
       db: { ping: () => Promise.reject(new Error('password authentication failed')) },
       logger,
+      ...auth,
     });
     const res = await request(failing).get('/readyz');
     expect(res.status).toBe(503);
@@ -31,7 +35,11 @@ describe('health checks', () => {
   });
 
   it('stays alive when the database is down', async () => {
-    const failing = createApp({ db: { ping: () => Promise.reject(new Error('down')) }, logger });
+    const failing = createApp({
+      db: { ping: () => Promise.reject(new Error('down')) },
+      logger,
+      ...auth,
+    });
     expect((await request(failing).get('/healthz')).status).toBe(200);
   });
 });
