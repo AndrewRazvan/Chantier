@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ContractorRepository } from '../src/data/contractor-repository.js';
 import { createDatabase } from '../src/data/db.js';
 import type { AuthService } from '../src/domain/auth-service.js';
+import type { BookingService } from '../src/domain/booking-service.js';
 import { ContractorService, type Contractor } from '../src/domain/contractor-service.js';
 import { createApp } from '../src/interface/app.js';
 import { createTestTokens } from './support.js';
@@ -21,6 +22,7 @@ describe.skipIf(!url)('GET /v1/contractors against Postgres', async () => {
     authService: {} as AuthService,
     tokens: await createTestTokens(),
     contractorService: new ContractorService(new ContractorRepository(db.pool)),
+    bookingService: {} as BookingService,
   });
 
   // A tag in every company name keeps this run's rows apart from seed data.

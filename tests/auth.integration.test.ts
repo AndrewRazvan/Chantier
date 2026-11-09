@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { AuthRepository } from '../src/data/auth-repository.js';
 import { createDatabase } from '../src/data/db.js';
 import { AuthService } from '../src/domain/auth-service.js';
+import type { BookingService } from '../src/domain/booking-service.js';
 import type { ContractorService } from '../src/domain/contractor-service.js';
 import { createApp } from '../src/interface/app.js';
 import { createTestTokens } from './support.js';
@@ -24,6 +25,7 @@ describe.skipIf(!url)('auth against Postgres', async () => {
     authService: new AuthService(new AuthRepository(db.pool), tokens),
     tokens,
     contractorService: {} as ContractorService,
+    bookingService: {} as BookingService,
   });
 
   afterAll(async () => {

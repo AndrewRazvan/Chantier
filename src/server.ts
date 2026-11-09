@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { loadAuthConfig, loadConfig } from './config.js';
 import { AuthRepository } from './data/auth-repository.js';
+import { BookingRepository } from './data/booking-repository.js';
 import { ContractorRepository } from './data/contractor-repository.js';
 import { createDatabase } from './data/db.js';
 import { AuthService } from './domain/auth-service.js';
+import { BookingService } from './domain/booking-service.js';
 import { ContractorService } from './domain/contractor-service.js';
 import { TokenService } from './domain/token-service.js';
 import { createApp } from './interface/app.js';
@@ -24,8 +26,10 @@ const tokens = await TokenService.create({
 });
 const authService = new AuthService(new AuthRepository(db.pool), tokens);
 const contractorService = new ContractorService(new ContractorRepository(db.pool));
+const bookingService = new BookingService(new BookingRepository(db.pool));
 
-const server = createApp({ db, logger, authService, tokens, contractorService }).listen(config.port, () => {
+const app = createApp({ db, logger, authService, tokens, contractorService, bookingService });
+const server = app.listen(config.port, () => {
   logger.info({ port: config.port }, 'api listening');
 });
 
