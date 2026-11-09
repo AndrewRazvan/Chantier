@@ -4,6 +4,7 @@ import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import type { AuthService } from '../src/domain/auth-service.js';
+import type { ContractorService } from '../src/domain/contractor-service.js';
 import { TokenService } from '../src/domain/token-service.js';
 import { createApp } from '../src/interface/app.js';
 import { requireAuth, requireRole } from '../src/interface/auth.js';
@@ -18,6 +19,7 @@ const app = createApp({
   logger,
   authService: { describeCaller: async (caller: unknown) => caller } as unknown as AuthService,
   tokens,
+  contractorService: {} as ContractorService,
 });
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';

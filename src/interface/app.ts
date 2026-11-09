@@ -4,9 +4,11 @@ import swaggerUi from 'swagger-ui-express';
 import { parse } from 'yaml';
 import type { Database } from '../data/db.js';
 import type { AuthService } from '../domain/auth-service.js';
+import type { ContractorService } from '../domain/contractor-service.js';
 import type { TokenService } from '../domain/token-service.js';
 import type { Logger } from '../logger.js';
 import { authRoutes } from './auth.js';
+import { contractorRoutes } from './contractors.js';
 import { correlation } from './correlation.js';
 import { errorHandler, notFound } from './errors.js';
 import { healthRoutes } from './health.js';
@@ -16,9 +18,16 @@ export interface AppDependencies {
   logger: Logger;
   authService: AuthService;
   tokens: TokenService;
+  contractorService: ContractorService;
 }
 
-export function createApp({ db, logger, authService, tokens }: AppDependencies): Express {
+export function createApp({
+  db,
+  logger,
+  authService,
+  tokens,
+  contractorService,
+}: AppDependencies): Express {
   const contract = parse(readFileSync('openapi/openapi.yaml', 'utf8')) as object;
 
   const app = express();
@@ -37,6 +46,7 @@ export function createApp({ db, logger, authService, tokens }: AppDependencies):
   });
 
   app.use('/v1', authRoutes(authService, tokens));
+  app.use('/v1', contractorRoutes(contractorService));
   // Feature routers mount here, under /v1.
 
   app.use(notFound);
