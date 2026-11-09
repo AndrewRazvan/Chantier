@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import argon2 from 'argon2';
+import { REGIONS, TRADES } from './catalog.js';
 import { ProblemError } from './errors.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -18,22 +19,6 @@ export interface NewRefreshToken {
   tokenHash: string;
   expiresAt: Date;
 }
-
-export const TRADES = [
-  'demolition',
-  'plumbing',
-  'electrical',
-  'drywall',
-  'finishing',
-  'grading',
-  'patio',
-  'landscaping',
-  'junk removal',
-  'painting',
-  'cleaning',
-];
-
-export const REGIONS = ['Montréal', 'Laval', 'Longueuil', 'Québec'];
 
 export interface ContractorProfile {
   companyName: string;
