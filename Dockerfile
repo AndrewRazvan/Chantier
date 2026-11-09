@@ -14,6 +14,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY migrations ./migrations
 COPY openapi ./openapi
+RUN mkdir keys && chown node:node keys
 USER node
 EXPOSE 3000
 CMD ["node", "dist/server.js"]

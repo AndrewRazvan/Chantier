@@ -4,6 +4,7 @@ x-app: &app
   env_file: .env
   environment: &app-env
     DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    JWT_PRIVATE_KEY_FILE: /app/keys/jwt-private.pem
 
 services:
   postgres:
@@ -27,13 +28,24 @@ services:
         condition: service_healthy
     restart: "no"
 
+  keys:
+    <<: *app
+    command: ["node", "dist/tools/generate-jwt-key.js"]
+    volumes:
+      - jwt-keys:/app/keys
+    restart: "no"
+
   api:
     <<: *app
     build: .
     ports:
       - "3000:3000"
+    volumes:
+      - jwt-keys:/app/keys:ro
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      keys:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/readyz || exit 1"]
@@ -57,3 +69,4 @@ services:
 
 volumes:
   pgdata:
+  jwt-keys:

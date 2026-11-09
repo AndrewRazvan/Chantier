@@ -4,6 +4,27 @@ export interface Config {
   logLevel: string;
 }
 
+export interface AuthConfig {
+  privateKeyFile: string;
+  retiredPublicKeyFile?: string;
+  issuer: string;
+  audience: string;
+}
+
+export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig {
+  const privateKeyFile = env.JWT_PRIVATE_KEY_FILE;
+  if (!privateKeyFile) {
+    throw new Error('JWT_PRIVATE_KEY_FILE is required');
+  }
+
+  return {
+    privateKeyFile,
+    retiredPublicKeyFile: env.JWT_RETIRED_PUBLIC_KEY_FILE,
+    issuer: env.JWT_ISSUER ?? 'chantier-api',
+    audience: env.JWT_AUDIENCE ?? 'chantier-clients',
+  };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) {
