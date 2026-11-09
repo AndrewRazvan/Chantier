@@ -1,8 +1,25 @@
 openapi: 3.1.0
 info:
   title: Chantier API
-  version: 0.1.0
-  description: Planning and booking service for jobs around the house.
+  version: 0.2.0
+  description: |
+    Planning and booking service for jobs around the house. Homeowners describe a job,
+    receive an ordered trade-by-trade plan, and book site visits with contractors.
+
+    **Errors.** Every error is `application/problem+json` with a stable `code`.
+    Clients branch on `code`, never on `title` or `detail`. Codes used across the API:
+    `malformed_json` (400), `invalid_credentials`, `invalid_token`, `invalid_refresh_token` (401),
+    `forbidden` (403, wrong role), `not_found` (404, also for resources owned by someone else),
+    `email_taken`, `slot_exists`, `slot_unavailable`, `booking_not_pending`,
+    `idempotency_key_reused` (409), `payload_too_large` (413), `validation_error` (422),
+    `rate_limited` (429), `internal_error` (500), `not_ready` (503).
+
+    **Ownership.** A resource that exists but belongs to another user returns 404, not 403,
+    so ids cannot be probed. 403 only means the caller's role cannot use the operation.
+
+    **Evolution.** Changes within `/v1` are additive only: new optional request fields,
+    new query parameters and new response fields. Clients must ignore response fields they
+    do not recognise. Lists are wrapped in an object so paging can be added later.
 servers:
   - url: http://localhost:3000
     description: Local Docker Compose
@@ -12,6 +29,12 @@ tags:
     description: Service health
   - name: auth
     description: Accounts and tokens
+  - name: projects
+    description: A homeowner's job and its generated plan
+  - name: contractors
+    description: Contractor search and availability
+  - name: bookings
+    description: Site-visit bookings on contractor slots
 paths:
   /.well-known/jwks.json:
     get:
@@ -49,6 +72,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/MalformedJson'
         '409':
           $ref: '#/components/responses/Problem'
         '422':
@@ -71,6 +96,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/MalformedJson'
         '401':
           $ref: '#/components/responses/Problem'
         '422':
@@ -98,6 +125,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/MalformedJson'
         '401':
           $ref: '#/components/responses/Problem'
         '422':
@@ -117,7 +146,386 @@ paths:
               schema:
                 $ref: '#/components/schemas/Caller'
         '401':
-          $ref: '#/components/responses/Problem'
+          $ref: '#/components/responses/Unauthorized'
+
+  /v1/projects:
+    get:
+      operationId: listProjects
+      summary: The caller's projects, newest first
+      tags: [projects]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Only projects owned by the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createProject
+      summary: Describe a job and start generating its plan
+      description: |
+        Returns 202 at once with `planStatus: pending` and no tasks. A background worker
+        generates the plan; poll `GET /v1/projects/{projectId}` until the status is `ready`
+        or `failed`. Homeowners only.
+      tags: [projects]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+      responses:
+        '202':
+          description: Project created; its plan is being generated.
+          headers:
+            Location:
+              description: URL of the new project.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          $ref: '#/components/responses/MalformedJson'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/projects/{projectId}:
+    get:
+      operationId: getProject
+      summary: A project, its plan status and its ordered tasks
+      tags: [projects]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /v1/contractors:
+    get:
+      operationId: searchContractors
+      summary: Search contractors by trade and region
+      description: |
+        Public and read-only. This is the only operation the AI planning agent may call.
+        Both filters are optional; results are ordered by name.
+      tags: [contractors]
+      parameters:
+        - name: trade
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Trade'
+        - name: region
+          in: query
+          required: false
+          description: Contractors who serve this region.
+          schema:
+            $ref: '#/components/schemas/Region'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Matching contractors.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractorList'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/contractors/{contractorId}/slots:
+    get:
+      operationId: listOpenSlots
+      summary: A contractor's open site-visit slots in a date range
+      description: |
+        Public. Only `open` slots are returned, ordered by start time. `from` defaults to now
+        and `to` to 14 days after `from`; the range may not exceed 31 days.
+      tags: [contractors]
+      parameters:
+        - $ref: '#/components/parameters/ContractorId'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Open slots that start within the range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotList'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/contractors/me/slots:
+    get:
+      operationId: listMySlots
+      summary: The calling contractor's slots in every status
+      description: Same range rules as the public slot list. Contractors only.
+      tags: [contractors]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: The caller's slots, ordered by start time.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    post:
+      operationId: publishSlot
+      summary: Publish an open site-visit slot
+      description: |
+        Contractors only. The slot must start in the future and end after it starts.
+        A retry with the same `Idempotency-Key` and body returns the original 201.
+      tags: [contractors]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSlotRequest'
+      responses:
+        '201':
+          description: Slot published.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Slot'
+        '400':
+          $ref: '#/components/responses/MalformedJson'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            `slot_exists`: the caller already has a slot starting at that time.
+            `idempotency_key_reused`: the key was used with a different body.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /v1/bookings:
+    get:
+      operationId: listBookings
+      summary: Bookings the caller is party to
+      description: |
+        A homeowner sees the bookings they made. A contractor sees bookings on their own
+        slots; use `status=pending_confirmation` for the ones waiting on them. Ordered by
+        slot start time.
+      tags: [bookings]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/BookingStatus'
+      responses:
+        '200':
+          description: The caller's bookings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    post:
+      operationId: createBooking
+      summary: Hold one slot for one task of the caller's project
+      description: |
+        Homeowners only. The slot is held as `pending_confirmation` until the contractor
+        confirms or declines, or until `holdExpiresAt`, whichever comes first.
+        A retry with the same `Idempotency-Key` and body returns the original 201 and
+        never creates a second booking.
+      tags: [bookings]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      responses:
+        '201':
+          description: Slot held; the contractor will be notified.
+          headers:
+            Location:
+              description: URL of the new booking.
+              schema:
+                type: string
+            Idempotency-Replayed:
+              description: Present when this is the stored response to an earlier request with the same key.
+              schema:
+                type: string
+                const: 'true'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: '#/components/responses/MalformedJson'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The project or slot does not exist or the project is not the caller's.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: |
+            `slot_unavailable`: the slot is held or booked by someone else.
+            `idempotency_key_reused`: the key was used with a different body.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: |
+            `validation_error`: a missing or malformed `Idempotency-Key`, a malformed field,
+            a task that is not in the project, a task that already has a live booking,
+            a slot that has already started, or a contractor whose trade does not match
+            the task.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/bookings/{bookingId}:
+    get:
+      operationId: getBooking
+      summary: One booking
+      description: Visible to the homeowner who made it and the contractor who owns the slot.
+      tags: [bookings]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: The booking.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/bookings/{bookingId}/confirm:
+    post:
+      operationId: confirmBooking
+      summary: Accept a pending booking on one of the caller's slots
+      description: |
+        Contractors only. Succeeds only while the booking is `pending_confirmation` and its
+        hold has not expired; the slot becomes `booked`. Repeating a confirm that already
+        succeeded returns 200 with the same booking, so the call is safe to retry.
+      tags: [bookings]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: The confirmed booking.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/BookingNotPending'
+  /v1/bookings/{bookingId}/decline:
+    post:
+      operationId: declineBooking
+      summary: Refuse a pending booking on one of the caller's slots
+      description: |
+        Contractors only. Succeeds only while the booking is `pending_confirmation`; the slot
+        goes back to `open`. Repeating a decline that already succeeded returns 200 with the
+        same booking, so the call is safe to retry.
+      tags: [bookings]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingId'
+      responses:
+        '200':
+          description: The declined booking.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/BookingNotPending'
+
   /healthz:
     get:
       operationId: getLiveness
@@ -154,9 +562,116 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ContractorId:
+      name: contractorId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    BookingId:
+      name: bookingId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    From:
+      name: from
+      in: query
+      required: false
+      description: Start of the range, inclusive. Defaults to now.
+      schema:
+        type: string
+        format: date-time
+    To:
+      name: to
+      in: query
+      required: false
+      description: End of the range, exclusive. Defaults to 14 days after `from`.
+      schema:
+        type: string
+        format: date-time
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        A unique value chosen by the client, such as a UUID, scoped to the caller.
+        Reusing it with the same body replays the original response; reusing it with a
+        different body returns 409 `idempotency_key_reused`. A duplicate sent while the
+        first request is still running waits for it, then replays its response. Only
+        successful responses are stored, so a request that failed may be retried with
+        the same key and is evaluated again.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+        pattern: '^[\x21-\x7E]+$'
   responses:
     Problem:
       description: The request failed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    MalformedJson:
+      description: '`malformed_json`: the body is not valid JSON.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: '`invalid_token`: the access token is missing, expired or forged.'
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            const: Bearer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: '`forbidden`: the caller''s role cannot use this operation.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: '`not_found`: it does not exist or is not the caller''s.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ValidationError:
+      description: '`validation_error`: a field or parameter is invalid; `detail` says which.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    BookingNotPending:
+      description: '`booking_not_pending`: the booking was already settled differently or its hold expired.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: '`rate_limited`: too many requests from this caller.'
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+            minimum: 1
       content:
         application/problem+json:
           schema:
@@ -165,6 +680,23 @@ components:
     Role:
       type: string
       enum: [homeowner, contractor]
+    Trade:
+      type: string
+      enum:
+        - demolition
+        - plumbing
+        - electrical
+        - drywall
+        - finishing
+        - grading
+        - patio
+        - landscaping
+        - junk removal
+        - painting
+        - cleaning
+    Region:
+      type: string
+      enum: [Montréal, Laval, Longueuil, Québec]
     LoginRequest:
       type: object
       required: [email, password]
@@ -207,25 +739,12 @@ components:
           minLength: 2
           maxLength: 120
         trade:
-          type: string
-          enum:
-            - demolition
-            - plumbing
-            - electrical
-            - drywall
-            - finishing
-            - grading
-            - patio
-            - landscaping
-            - junk removal
-            - painting
-            - cleaning
+          $ref: '#/components/schemas/Trade'
         regions:
           type: array
           minItems: 1
           items:
-            type: string
-            enum: [Montréal, Laval, Longueuil, Québec]
+            $ref: '#/components/schemas/Region'
     Caller:
       type: object
       required: [id, role, contractor]
@@ -266,6 +785,243 @@ components:
         expiresIn:
           type: integer
           description: Access token lifetime in seconds.
+
+    PlanStatus:
+      type: string
+      enum: [pending, ready, failed]
+    PlanSource:
+      description: Who wrote the plan. Null until the plan is ready.
+      oneOf:
+        - type: string
+          enum: [llm, template]
+        - type: 'null'
+    Task:
+      type: object
+      required: [id, position, title, trade]
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          minimum: 1
+          description: Order in the plan, starting at 1.
+        title:
+          type: string
+        trade:
+          $ref: '#/components/schemas/Trade'
+    CreateProjectRequest:
+      type: object
+      required: [description, region, address]
+      properties:
+        description:
+          type: string
+          minLength: 10
+          maxLength: 2000
+          description: The job in the homeowner's own words.
+        region:
+          $ref: '#/components/schemas/Region'
+        address:
+          type: string
+          minLength: 5
+          maxLength: 200
+          description: Shown only to contractors the homeowner books.
+    Project:
+      type: object
+      required: [id, description, region, address, planStatus, planSource, createdAt, tasks]
+      properties:
+        id:
+          type: string
+          format: uuid
+        description:
+          type: string
+        region:
+          $ref: '#/components/schemas/Region'
+        address:
+          type: string
+        planStatus:
+          $ref: '#/components/schemas/PlanStatus'
+        planSource:
+          $ref: '#/components/schemas/PlanSource'
+        createdAt:
+          type: string
+          format: date-time
+        tasks:
+          type: array
+          description: Ordered by position. Empty until the plan is ready.
+          items:
+            $ref: '#/components/schemas/Task'
+    ProjectList:
+      type: object
+      required: [projects]
+      properties:
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+
+    Contractor:
+      type: object
+      required: [id, name, trade, regions]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Company name.
+        trade:
+          $ref: '#/components/schemas/Trade'
+        regions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Region'
+    ContractorList:
+      type: object
+      required: [contractors]
+      properties:
+        contractors:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contractor'
+
+    SlotStatus:
+      type: string
+      enum: [open, held, booked]
+    Slot:
+      type: object
+      required: [id, contractorId, startsAt, endsAt, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        contractorId:
+          type: string
+          format: uuid
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/SlotStatus'
+    SlotList:
+      type: object
+      required: [slots]
+      properties:
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Slot'
+    CreateSlotRequest:
+      type: object
+      required: [startsAt, endsAt]
+      properties:
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+
+    BookingStatus:
+      type: string
+      enum: [pending_confirmation, confirmed, declined, expired, cancelled]
+    CreateBookingRequest:
+      type: object
+      required: [slotId, projectId, taskId]
+      properties:
+        slotId:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        note:
+          type: string
+          maxLength: 500
+          description: Anything the contractor should know before the visit.
+    Booking:
+      type: object
+      required: [id, status, note, holdExpiresAt, createdAt, slot, contractor, project, task]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/BookingStatus'
+        note:
+          type: string
+        holdExpiresAt:
+          type: string
+          format: date-time
+          description: |
+            When an unconfirmed hold lapses and the slot is released: 24 hours after the
+            booking was made, or when the slot starts if that is sooner.
+        createdAt:
+          type: string
+          format: date-time
+        slot:
+          type: object
+          required: [id, startsAt, endsAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+            startsAt:
+              type: string
+              format: date-time
+            endsAt:
+              type: string
+              format: date-time
+        contractor:
+          type: object
+          required: [id, name, trade]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            trade:
+              $ref: '#/components/schemas/Trade'
+        project:
+          type: object
+          required: [id, description, region, address]
+          properties:
+            id:
+              type: string
+              format: uuid
+            description:
+              type: string
+            region:
+              $ref: '#/components/schemas/Region'
+            address:
+              type: string
+        task:
+          type: object
+          required: [id, title, trade]
+          properties:
+            id:
+              type: string
+              format: uuid
+            title:
+              type: string
+            trade:
+              $ref: '#/components/schemas/Trade'
+    BookingList:
+      type: object
+      required: [bookings]
+      properties:
+        bookings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Booking'
+
     Health:
       type: object
       required: [status]
@@ -284,7 +1040,7 @@ components:
           type: integer
         code:
           type: string
-          description: Stable machine-readable error code.
+          description: Stable machine-readable error code. See the API description for the list.
         detail:
           type: string
         correlationId:

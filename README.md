@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, but only the auth endpoints exist under `/v1` so far. The test front end uses real accounts and sample data for the rest. Update this line as the project moves.
+> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings/{id}`, confirm and decline) are built, and `npm run race` shows the slot race prevented; projects, slots and the booking list are contracted but not built yet. The test front end uses real accounts and sample data for the rest. Update this line as the project moves.
 
 ## Deadlines
 
@@ -42,6 +42,28 @@ npm run dev
 ```
 
 Accounts use the real API. Everything else reads from `web/lib/sample-data.ts`, so replace each function there with an API call as its endpoint lands, then remove the footer note in `web/app/layout.tsx`.
+
+To check the running service against the contract, with the API running:
+
+```sh
+npm run conformance
+```
+
+It calls every built operation, validates each response against `openapi/openapi.yaml`, and lists the operations it does not exercise yet. Add checks to `tests/conformance/run.ts` as endpoints land. Each run registers two throwaway accounts. `npm run lint:openapi` only lints the file; it does not test the service.
+
+To run the concurrency demo, with the API running and `.env` in place:
+
+```sh
+npm run race
+```
+
+It first runs a naive read-then-write booking 50 times at once against a scratch copy of the tables without their indexes, which double-books the slot. It then sends 50 simultaneous `POST /v1/bookings` from 50 homeowners at one slot (one 201, 49 `409 slot_unavailable`), and finally 8 identical requests with one `Idempotency-Key` (one booking, 7 replays). It exits non-zero if any check fails and deletes what it created.
+
+The integration tests need a migrated Postgres:
+
+```sh
+TEST_DATABASE_URL=postgres://chantier:change-me-locally@localhost:5433/chantier npm test
+```
 
 ## Planned layout
 
@@ -85,6 +107,9 @@ All paths are under `/v1`. Errors use `application/problem+json` with a stable `
 - A partial unique index on `bookings(slot_id) WHERE status IN ('pending_confirmation','confirmed')` is the backstop.
 - The idempotency row (caller, key, request hash, stored response) is written in the same transaction as the booking.
 - Confirm, decline and expire are all conditional, so only one can win.
+- The idempotency key is inserted first, under the primary key `(caller_id, key)`. A duplicate sent while the first is running waits on that key, then replays the stored 201. Only successes are stored: a failure rolls back with the key, so the same key can be retried.
+- A hold lasts 24 hours or until the slot starts, whichever is sooner.
+- Why this control: the claim is optimistic in style, a compare-and-set on `status` that needs no version column and no retry loop, because a loser has nothing to retry (the slot is gone, so 409). Postgres's row lock serialises the writers for the length of one statement, and under READ COMMITTED a waiting `UPDATE` re-checks `status = 'open'` against the winner's committed row. A pessimistic `SELECT ... FOR UPDATE` would also be correct but holds the lock across the whole read-check-write span. The race script and `tests/bookings.integration.test.ts` show the naive version double-booking and the claim refusing 49 of 50.
 
 **Foreign integration: contractor notification.** The transaction that claims the slot also inserts an outbox row. A worker sends it, retrying with exponential backoff and jitter (about 6 attempts). If delivery ultimately fails, the hold expires, a sweeper cancels the booking and releases the slot, the homeowner is notified with alternatives, and the dead letter is flagged for a human.
 
@@ -96,7 +121,7 @@ All paths are under `/v1`. Errors use `application/problem+json` with a stable `
 
 **Schema.** See the [schema diagram](docs/schema.png) for the tables, their relationships and the rules the database enforces.
 
-**Migrations.** `001_initial_schema`, `002_contractors`, `003_projects_slots_bookings`, `004_idempotency_and_outbox`, `005_contractor_languages`, then new numbered migrations for anything else, such as rate-limit state.
+**Migrations.** `001_initial_schema`, `002_contractors`, `003_projects_slots_bookings`, `004_idempotency_keys`, `005_contractor_languages`, then new numbered migrations for anything else, such as the notification outbox and rate-limit state.
 
 ## Open fixes to the proposal
 
@@ -104,20 +129,20 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 
 **Bugs in the design**
 - [x] `hold_expires_at` is set on `slots`, but confirm checks it alongside a `bookings` status. Proposed: keep it on the booking, and have confirm, decline and expire each update booking and slot in one transaction.
-- [ ] Fifty requests from one user would hit the rate limiter. The race test needs 50 users, each with their own project and task, or a raised limit in test config.
-- [ ] Overlapping requests with the same idempotency key. Proposed: insert the key first under a unique `(caller, key)` constraint so the second request waits. Decide whether a 409 is stored for replay.
-- [ ] Holds can outlast a slot that starts within 24 hours. Proposed: expire at `min(now + 24h, startsAt)`.
+- [x] Fifty requests from one user would hit the rate limiter. The race test and script use 50 homeowners, each with their own project and task.
+- [x] Overlapping requests with the same idempotency key. The key is inserted first under the primary key `(caller_id, key)`, so the second request waits and replays. A 409 is not stored; only successes are.
+- [x] Holds can outlast a slot that starts within 24 hours. Holds expire at `min(now + 24h, startsAt)`.
 - [x] One task can hold live bookings on several slots. Decided: not allowed, enforced by a partial unique index on `task_id`.
 
 **Missing from the contract**
-- [ ] `GET /bookings/{id}` (the `Location` header points to it) and a way for contractors to list pending bookings
-- [ ] Address and region on projects
+- [x] `GET /bookings/{id}` (the `Location` header points to it) and a way for contractors to list pending bookings. In the contract as `GET /bookings/{id}` and `GET /bookings?status=pending_confirmation`.
+- [x] Address and region on projects
 - [ ] Set contractor trades and regions; delete or move a slot
 
 **Required by the course brief, absent from the proposal**
-- [ ] Conformance check of the running service against the OpenAPI file (linting is not enough)
-- [ ] A naive read-then-write version that reproduces the double-booking, shown next to the fix
-- [ ] Written justification of optimistic vs. pessimistic control. The conditional `UPDATE` is a compare-and-set on `status`, with Postgres's row lock serializing writers.
+- [x] Conformance check of the running service against the OpenAPI file (linting is not enough): `npm run conformance`
+- [x] A naive read-then-write version that reproduces the double-booking, shown next to the fix: `npm run race`
+- [x] Written justification of optimistic vs. pessimistic control, under Core design
 - [ ] Per-user authorization owned by the service layer, which passes the caller into scoped repository queries
 - [ ] Liveness and readiness checks; structured logs with a correlation ID
 - [ ] Idempotency key on the foreign call (Mailpit will not dedupe)
@@ -128,11 +153,11 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 ## Roadmap
 
 **Before the Nov 12 milestone**
-- [ ] Finalize the OpenAPI contract
+- [x] Finalize the OpenAPI contract
 - [ ] Repo scaffold, Docker Compose, migrations, seed data, health checks, logging
 - [ ] Auth: RS256 tokens, roles, error model
 - [ ] Projects, contractors, slots, conformance check
-- [ ] `POST /bookings`, confirm/decline, idempotency, race script, IDOR tests
+- [x] `POST /bookings`, confirm/decline, idempotency, race script, IDOR tests
 
 **Before the Dec 3 freeze**
 - [ ] Outbox and notification worker, hold-expiry compensation

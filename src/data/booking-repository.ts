@@ -1,0 +1,227 @@
+import type pg from 'pg';
+import type {
+  Booking,
+  BookingStatus,
+  BookingStore,
+  BookingTransaction,
+  NewBooking,
+  SlotStatus,
+  SlotToBook,
+  StoredResponse,
+} from '../domain/booking-service.js';
+
+const UNIQUE_VIOLATION = '23505';
+
+type Queryable = Pick<pg.Pool, 'query'>;
+
+interface BookingRow {
+  id: string;
+  status: BookingStatus;
+  note: string;
+  hold_expires_at: Date;
+  created_at: Date;
+  slot_id: string;
+  starts_at: Date;
+  ends_at: Date;
+  contractor_id: string;
+  company_name: string;
+  contractor_trade: string;
+  project_id: string;
+  description: string;
+  region: string;
+  address: string;
+  task_id: string;
+  title: string;
+  task_trade: string;
+}
+
+const toBooking = (row: BookingRow): Booking => ({
+  id: row.id,
+  status: row.status,
+  note: row.note,
+  holdExpiresAt: row.hold_expires_at.toISOString(),
+  createdAt: row.created_at.toISOString(),
+  slot: { id: row.slot_id, startsAt: row.starts_at.toISOString(), endsAt: row.ends_at.toISOString() },
+  contractor: { id: row.contractor_id, name: row.company_name, trade: row.contractor_trade },
+  project: {
+    id: row.project_id,
+    description: row.description,
+    region: row.region,
+    address: row.address,
+  },
+  task: { id: row.task_id, title: row.title, trade: row.task_trade },
+});
+
+/** The ownership rule is part of the query, so another user's booking is never read. */
+async function selectBooking(db: Queryable, bookingId: string, partyId: string) {
+  const { rows } = await db.query<BookingRow>(
+    `SELECT b.id, b.status, b.note, b.hold_expires_at, b.created_at,
+            s.id AS slot_id, s.starts_at, s.ends_at,
+            c.id AS contractor_id, c.company_name, c.trade AS contractor_trade,
+            p.id AS project_id, p.description, p.region, p.address,
+            t.id AS task_id, t.title, t.trade AS task_trade
+     FROM bookings b
+     JOIN slots s ON s.id = b.slot_id
+     JOIN contractors c ON c.id = s.contractor_id
+     JOIN projects p ON p.id = b.project_id
+     JOIN tasks t ON t.id = b.task_id
+     WHERE b.id = $1 AND (b.homeowner_id = $2 OR c.user_id = $2)`,
+    [bookingId, partyId],
+  );
+  return rows[0] ? toBooking(rows[0]) : null;
+}
+
+class PgBookingTransaction implements BookingTransaction {
+  constructor(private readonly client: pg.PoolClient) {}
+
+  async claimIdempotencyKey(
+    callerId: string,
+    key: string,
+    requestHash: string,
+  ): Promise<StoredResponse | null> {
+    // If another open transaction inserted the same key, Postgres blocks here until it
+    // ends. It then either finds that row committed (0 rows) or inserts ours.
+    const inserted = await this.client.query(
+      `INSERT INTO idempotency_keys (caller_id, key, request_hash) VALUES ($1, $2, $3)
+       ON CONFLICT (caller_id, key) DO NOTHING`,
+      [callerId, key, requestHash],
+    );
+    if (inserted.rowCount === 1) {
+      return null;
+    }
+    const { rows } = await this.client.query<{ request_hash: string; response_body: unknown }>(
+      `SELECT request_hash, response_body FROM idempotency_keys WHERE caller_id = $1 AND key = $2`,
+      [callerId, key],
+    );
+    return { requestHash: rows[0]!.request_hash, body: rows[0]!.response_body };
+  }
+
+  async saveIdempotentResponse(
+    callerId: string,
+    key: string,
+    status: number,
+    body: unknown,
+  ): Promise<void> {
+    await this.client.query(
+      `UPDATE idempotency_keys SET response_status = $3, response_body = $4::jsonb
+       WHERE caller_id = $1 AND key = $2`,
+      [callerId, key, status, JSON.stringify(body)],
+    );
+  }
+
+  async findOwnedProjectTask(projectId: string, taskId: string, ownerId: string) {
+    const { rows } = await this.client.query<{ trade: string | null }>(
+      `SELECT t.trade
+       FROM projects p
+       LEFT JOIN tasks t ON t.project_id = p.id AND t.id = $2
+       WHERE p.id = $1 AND p.owner_id = $3`,
+      [projectId, taskId, ownerId],
+    );
+    const row = rows[0];
+    if (!row) {
+      return null;
+    }
+    return { task: row.trade === null ? null : { trade: row.trade } };
+  }
+
+  async findSlot(slotId: string): Promise<SlotToBook | null> {
+    const { rows } = await this.client.query<{ starts_at: Date; trade: string }>(
+      `SELECT s.starts_at, c.trade
+       FROM slots s JOIN contractors c ON c.id = s.contractor_id
+       WHERE s.id = $1`,
+      [slotId],
+    );
+    return rows[0] ? { startsAt: rows[0].starts_at, trade: rows[0].trade } : null;
+  }
+
+  async holdSlot(slotId: string): Promise<boolean> {
+    // Relies on READ COMMITTED: a request that waited on the winner's row lock re-checks
+    // `status = 'open'` against the committed row, finds 'held' and updates nothing.
+    const { rowCount } = await this.client.query(
+      `UPDATE slots SET status = 'held' WHERE id = $1 AND status = 'open'`,
+      [slotId],
+    );
+    return rowCount === 1;
+  }
+
+  async insertBooking(booking: NewBooking): Promise<string | 'slot_taken' | 'task_taken'> {
+    try {
+      const { rows } = await this.client.query<{ id: string }>(
+        `INSERT INTO bookings (slot_id, project_id, task_id, homeowner_id, note, hold_expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id`,
+        [
+          booking.slotId,
+          booking.projectId,
+          booking.taskId,
+          booking.homeownerId,
+          booking.note,
+          booking.holdExpiresAt,
+        ],
+      );
+      return rows[0]!.id;
+    } catch (error) {
+      const { code, constraint } = error as { code?: string; constraint?: string };
+      if (code === UNIQUE_VIOLATION && constraint === 'bookings_live_slot_unique') {
+        return 'slot_taken';
+      }
+      if (code === UNIQUE_VIOLATION && constraint === 'bookings_live_task_unique') {
+        return 'task_taken';
+      }
+      throw error;
+    }
+  }
+
+  findBooking(bookingId: string, partyId: string): Promise<Booking | null> {
+    return selectBooking(this.client, bookingId, partyId);
+  }
+
+  async settlePendingBooking(
+    bookingId: string,
+    contractorUserId: string,
+    status: 'confirmed' | 'declined',
+    holdLiveAt: Date | null,
+  ): Promise<string | null> {
+    const { rows } = await this.client.query<{ slot_id: string }>(
+      `UPDATE bookings b SET status = $3
+       FROM slots s JOIN contractors c ON c.id = s.contractor_id
+       WHERE b.id = $1 AND s.id = b.slot_id AND c.user_id = $2
+         AND b.status = 'pending_confirmation'
+         AND ($4::timestamptz IS NULL OR b.hold_expires_at > $4)
+       RETURNING b.slot_id`,
+      [bookingId, contractorUserId, status, holdLiveAt],
+    );
+    return rows[0]?.slot_id ?? null;
+  }
+
+  async moveSlot(slotId: string, from: SlotStatus, to: SlotStatus): Promise<boolean> {
+    const { rowCount } = await this.client.query(
+      `UPDATE slots SET status = $3 WHERE id = $1 AND status = $2`,
+      [slotId, from, to],
+    );
+    return rowCount === 1;
+  }
+}
+
+export class BookingRepository implements BookingStore {
+  constructor(private readonly pool: pg.Pool) {}
+
+  async transaction<T>(work: (tx: BookingTransaction) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await work(new PgBookingTransaction(client));
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  findBooking(bookingId: string, partyId: string): Promise<Booking | null> {
+    return selectBooking(this.pool, bookingId, partyId);
+  }
+}

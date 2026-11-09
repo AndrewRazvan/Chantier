@@ -2,13 +2,20 @@ import { pino } from 'pino';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import type { AuthService } from '../src/domain/auth-service.js';
+import type { BookingService } from '../src/domain/booking-service.js';
+import type { ContractorService } from '../src/domain/contractor-service.js';
 import { createApp } from '../src/interface/app.js';
 import { errorHandler } from '../src/interface/errors.js';
 import { createTestTokens } from './support.js';
 
 const logger = pino({ level: 'silent' });
 const healthyDb = { ping: async () => undefined };
-const auth = { authService: {} as AuthService, tokens: await createTestTokens() };
+const auth = {
+  authService: {} as AuthService,
+  tokens: await createTestTokens(),
+  contractorService: {} as ContractorService,
+  bookingService: {} as BookingService,
+};
 const app = createApp({ db: healthyDb, logger, ...auth });
 
 describe('health checks', () => {
