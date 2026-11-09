@@ -23,6 +23,7 @@ interface Request {
   body?: unknown;
   rawBody?: string;
   token?: string;
+  headers?: Record<string, string>;
 }
 
 interface Reply {
@@ -45,6 +46,7 @@ async function call({ method = 'get', path, params = {}, query = {}, ...rest }: 
     headers: {
       ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
       ...(rest.token ? { Authorization: `Bearer ${rest.token}` } : {}),
+      ...rest.headers,
     },
     body: rest.rawBody ?? (rest.body === undefined ? undefined : JSON.stringify(rest.body)),
   });
@@ -198,10 +200,53 @@ async function contractors() {
   });
 }
 
+// Projects and slots cannot be created through the API yet, so only the refusals are
+// exercised here. tests/bookings.integration.test.ts checks the successful responses.
+async function bookings() {
+  const unknownId = randomUUID();
+  const body = { slotId: unknownId, projectId: unknownId, taskId: unknownId };
+  const book = (token: string | undefined, headers: Record<string, string> = {}) =>
+    call({ method: 'post', path: '/v1/bookings', token, headers, body });
+  const key = { 'Idempotency-Key': randomUUID() };
+
+  await check('POST /v1/bookings refuses a missing token with 401', async () => {
+    expectStatus(await book(undefined, key), 401, 'invalid_token');
+  });
+  await check('POST /v1/bookings refuses a contractor with 403', async () => {
+    expectStatus(await book(contractor.token, key), 403, 'forbidden');
+  });
+  await check('POST /v1/bookings refuses a missing Idempotency-Key with 422', async () => {
+    expectStatus(await book(homeowner.token), 422, 'validation_error');
+  });
+  await check('POST /v1/bookings answers an unknown project with 404', async () => {
+    expectStatus(await book(homeowner.token, key), 404, 'not_found');
+  });
+  await check('GET /v1/bookings/{bookingId} answers an unknown booking with 404', async () => {
+    const reply = await call({
+      path: '/v1/bookings/{bookingId}',
+      params: { bookingId: unknownId },
+      token: homeowner.token,
+    });
+    expectStatus(reply, 404, 'not_found');
+  });
+  for (const action of ['confirm', 'decline']) {
+    const path = `/v1/bookings/{bookingId}/${action}`;
+    await check(`POST ${path} refuses a homeowner with 403`, async () => {
+      const reply = await call({ method: 'post', path, params: { bookingId: unknownId }, token: homeowner.token });
+      expectStatus(reply, 403, 'forbidden');
+    });
+    await check(`POST ${path} answers an unknown booking with 404`, async () => {
+      const reply = await call({ method: 'post', path, params: { bookingId: unknownId }, token: contractor.token });
+      expectStatus(reply, 404, 'not_found');
+    });
+  }
+}
+
 console.log(`Conformance run against ${BASE_URL}`);
 await operations();
 await auth();
 await contractors();
+await bookings();
 
 const missing = contract.operations().filter((operation) => !exercised.has(operation));
 console.log(`\n${checks - failed}/${checks} checks passed`);
