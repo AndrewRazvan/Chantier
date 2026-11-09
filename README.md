@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** foundation running: containers, migrations, config, logging, error model and health checks. Migration 001 only has `users` so far, and no `/v1` features exist yet. Update this line as the project moves.
+> **Status:** foundation and authentication running. Migration 001 has `users` and `refresh_tokens` so far, and no other `/v1` features exist yet. Update this line as the project moves.
 
 ## Deadlines
 
@@ -137,10 +137,10 @@ Every founder must still be able to explain and change any part of the service.
 
 | Founder | Milestone (Nov 12) | Final (Dec 3) |
 |---|---|---|
-| Andrew Ungureanu | Repo scaffold, Docker Compose, schema migration 001, error handler, health checks, correlation-ID logs, auth | Rate limiting, demo run-through, report assembly |
-| Mohamad Addasi | OpenAPI contract, conformance check, contractor search, cross-user (IDOR) tests | LLM plan worker with template fallback, `languages` change (migration 003) |
+| Andrew Ungureanu | Repo scaffold, Docker Compose, schema migration 001, error handler, health checks, correlation-ID logs, auth, cross-user (IDOR) tests | Rate limiting, hold expiry and compensation, forged-token demo, security self-review, demo run-through, report assembly |
+| Mohamad Addasi | OpenAPI contract, conformance check, contractor search | LLM plan worker with template fallback, `languages` change (migration 003) |
 | Anthony Lim | Projects and tasks, slot publishing and listing, seed data | Next.js test front end |
-| Mijan Ullah | `POST /bookings`, confirm/decline, idempotency (migration 002), race script | Outbox worker, retries, hold-expiry compensation |
+| Mijan Ullah | `POST /bookings`, confirm/decline, idempotency (migration 002), race script | Outbox worker, retries, notification failure handling |
 
 Each founder writes the report section for their own area and adds their own AI log examples.
 
