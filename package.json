@@ -16,10 +16,13 @@
     "migrate:down": "node-pg-migrate down -m migrations",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint:openapi": "redocly lint openapi/openapi.yaml"
+    "lint:openapi": "redocly lint openapi/openapi.yaml",
+    "keys": "tsx --env-file=.env src/tools/generate-jwt-key.ts"
   },
   "dependencies": {
+    "argon2": "^0.45.2",
     "express": "^5.3.0",
+    "jose": "^6.2.16",
     "node-pg-migrate": "^9.0.0",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
