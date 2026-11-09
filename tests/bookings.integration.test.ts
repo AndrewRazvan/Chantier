@@ -334,12 +334,13 @@ describe.skipIf(!url)('bookings against Postgres', async () => {
     });
   });
 
+  async function booked() {
+    const s = await scene();
+    const res = await book(s.homeowner.token, s.body).expect(201);
+    return { ...s, booking: res.body as { id: string } };
+  }
+
   describe('GET /v1/bookings/{id}', () => {
-    async function booked() {
-      const s = await scene();
-      const res = await book(s.homeowner.token, s.body).expect(201);
-      return { ...s, booking: res.body as { id: string } };
-    }
     const read = (token: string, id: string) =>
       request(app).get(`/v1/bookings/${id}`).set('Authorization', `Bearer ${token}`);
 
@@ -360,6 +361,115 @@ describe.skipIf(!url)('bookings against Postgres', async () => {
       const res = await read(homeowner.token, 'bkg_5Hn0');
       expect(res.status).toBe(404);
       expect(res.body.code).toBe('not_found');
+    });
+  });
+
+  describe('confirm and decline', () => {
+    const settle = (action: 'confirm' | 'decline', token: string, id: string) =>
+      request(app).post(`/v1/bookings/${id}/${action}`).set('Authorization', `Bearer ${token}`);
+
+    it('confirms a pending booking and books the slot', async () => {
+      const { contractor, slotId, booking } = await booked();
+      const res = await settle('confirm', contractor.token, booking.id);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ ...booking, status: 'confirmed' });
+      expect(await slotStatus(slotId)).toBe('booked');
+    });
+
+    it('declines a pending booking and opens the slot for someone else', async () => {
+      const { contractor, slotId, booking } = await booked();
+      const res = await settle('decline', contractor.token, booking.id);
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('declined');
+      expect(await slotStatus(slotId)).toBe('open');
+
+      const next = await newUser('homeowner');
+      await book(next.token, { slotId, ...(await newProject(next.id)) }).expect(201);
+    });
+
+    it.each(['confirm', 'decline'] as const)('answers a repeated %s with the same booking', async (action) => {
+      const { contractor, booking } = await booked();
+      const first = await settle(action, contractor.token, booking.id).expect(200);
+      const again = await settle(action, contractor.token, booking.id);
+      expect(again.status).toBe(200);
+      expect(again.body).toEqual(first.body);
+    });
+
+    it('refuses to confirm a declined booking', async () => {
+      const { contractor, booking } = await booked();
+      await settle('decline', contractor.token, booking.id).expect(200);
+      const res = await settle('confirm', contractor.token, booking.id);
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('booking_not_pending');
+    });
+
+    it('refuses to decline a confirmed booking and keeps the slot booked', async () => {
+      const { contractor, slotId, booking } = await booked();
+      await settle('confirm', contractor.token, booking.id).expect(200);
+      const res = await settle('decline', contractor.token, booking.id);
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('booking_not_pending');
+      expect(await slotStatus(slotId)).toBe('booked');
+    });
+
+    it('refuses to confirm once the hold has expired', async () => {
+      const { contractor, slotId, booking } = await booked();
+      await db.pool.query(
+        `UPDATE bookings SET hold_expires_at = now() - interval '1 second' WHERE id = $1`,
+        [booking.id],
+      );
+      const res = await settle('confirm', contractor.token, booking.id);
+      expect(res.status).toBe(409);
+      expect(res.body.detail).toMatch(/expired/);
+      expect(await slotStatus(slotId)).toBe('held');
+    });
+
+    it('lets exactly one of a simultaneous confirm and decline win', async () => {
+      const { contractor, slotId, booking } = await booked();
+      const [confirm, decline] = await Promise.all([
+        settle('confirm', contractor.token, booking.id),
+        settle('decline', contractor.token, booking.id),
+      ]);
+      expect([confirm.status, decline.status].sort()).toEqual([200, 409]);
+      expect(await slotStatus(slotId)).toBe(confirm.status === 200 ? 'booked' : 'open');
+    });
+
+    it('treats 20 simultaneous confirms as one', async () => {
+      const { contractor, slotId, booking } = await booked();
+      const results = await Promise.all(
+        Array.from({ length: 20 }, () => settle('confirm', contractor.token, booking.id)),
+      );
+      expect(results.every((res) => res.status === 200 && res.body.status === 'confirmed')).toBe(true);
+      expect(await slotStatus(slotId)).toBe('booked');
+    });
+
+    it.each(['confirm', 'decline'] as const)(
+      "answers 404 to a contractor who %ss a booking on someone else's slot",
+      async (action) => {
+        const { slotId, booking } = await booked();
+        const other = await newContractor();
+        const res = await settle(action, other.token, booking.id);
+        expect(res.status).toBe(404);
+        expect(await slotStatus(slotId)).toBe('held');
+      },
+    );
+
+    it('refuses homeowners, even the one who booked', async () => {
+      const { homeowner, booking } = await booked();
+      const res = await settle('confirm', homeowner.token, booking.id);
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('forbidden');
+    });
+
+    it('answers 404 for an unknown or malformed id', async () => {
+      const { contractor } = await booked();
+      expect((await settle('confirm', contractor.token, randomUUID())).status).toBe(404);
+      expect((await settle('decline', contractor.token, 'nope')).status).toBe(404);
+    });
+
+    it('refuses a missing token', async () => {
+      const { booking } = await booked();
+      expect((await request(app).post(`/v1/bookings/${booking.id}/confirm`)).status).toBe(401);
     });
   });
 });
