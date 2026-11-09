@@ -1,0 +1,8 @@
+apis:
+  chantier:
+    root: openapi/openapi.yaml
+extends:
+  - recommended
+rules:
+  info-license: off
+  no-server-example.com: off
