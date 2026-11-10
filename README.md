@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings/{id}`, confirm and decline) are built, and `npm run race` shows the slot race prevented; projects, slots and the booking list are contracted but not built yet. The test front end uses real accounts and sample data for the rest. Update this line as the project moves.
+> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`), projects (`POST`/`GET /v1/projects`, with a rule-based plan written by the worker), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings/{id}`, confirm and decline) are built; `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. `docker compose up` seeds demo accounts and two weeks of slots. The booking list and the LLM planner are contracted but not built yet. The test front end uses real accounts and sample data for the rest. Update this line as the project moves.
 
 ## Deadlines
 
@@ -24,14 +24,22 @@ Checkpoint deadlines are firm. Late submissions are not accepted.
 
 Node.js 22, TypeScript, Express 5, PostgreSQL 16 (node-pg-migrate), Docker Compose, OpenAPI 3.1 (spec-first, Redocly lint, Swagger UI), Vitest and Supertest, Next.js for the test front end. Mailpit is the local mock messaging provider, with Twilio SendGrid/SMS in sandbox mode. The Anthropic Messages API generates plans.
 
-## Running it (target)
+## Running it
 
 ```sh
 cp .env.example .env
 docker compose up
 ```
 
-This should start `api`, `worker`, `postgres` and `mailpit`, run migrations and seed demo data, with nothing to install besides Docker.
+This starts `api`, `worker`, `postgres` and `mailpit`, runs migrations and seeds demo data, with nothing to install besides Docker. The seed is safe to rerun: it only adds what is missing and tops slots up to 14 days ahead (`npm run seed` does the same against `DATABASE_URL`).
+
+Demo accounts, all with the `DEMO_PASSWORD` from `.env`:
+
+| Account | Role |
+|---|---|
+| `homeowner@demo.chantier.test` | Homeowner with a planned kitchen project in Laval |
+| `other-homeowner@demo.chantier.test` | A second homeowner, for showing cross-user requests refused |
+| `plumbing@demo.chantier.test`, `electrical@demo.chantier.test`, ... | One contractor per trade (see `src/tools/seed.ts`), with weekday 17:00 and Saturday 9:00 and 10:30 slots |
 
 To run the test front end at http://localhost:3001, with the API running:
 
@@ -113,7 +121,11 @@ All paths are under `/v1`. Errors use `application/problem+json` with a stable `
 
 **Foreign integration: contractor notification.** The transaction that claims the slot also inserts an outbox row. A worker sends it, retrying with exponential backoff and jitter (about 6 attempts). If delivery ultimately fails, the hold expires, a sweeper cancels the booking and releases the slot, the homeowner is notified with alternatives, and the dead letter is flagged for a human.
 
-**LLM plan.** A worker generates the plan as JSON and validates it against a schema. If the call fails after retries, it falls back to a rule-based template and sets `plan_source: "template"`.
+**Projects and plans.** `POST /v1/projects` stores the project as `pending` and answers 202 without waiting. The worker locks one pending project at a time (`FOR UPDATE SKIP LOCKED`), writes its tasks and moves it to `ready` or `failed` in one transaction, so two workers never plan the same project and a crash leaves it pending. Today the plan comes from keyword templates (`templatePlan` in `src/domain/plan-service.ts`; kitchen, bathroom, yard, move-out, basement, painting). A description that matches none is `failed` rather than given a made-up plan. Projects are read only by their owner: the owner id is in every query, and anyone else's project is a 404.
+
+**Slots.** A contractor publishes on their own calendar only: the contractor row is looked up from the token's user id inside the `INSERT`, never from the body. Publishing takes an `Idempotency-Key` through the same table and code as bookings (`src/data/idempotency.ts`); the request hash includes the operation, so a key used for a booking cannot replay as a slot. `UNIQUE (contractor_id, starts_at)` turns two publishes of the same time into one 201 and one `409 slot_exists`. The public list shows only `open` slots; a contractor's own list shows every status.
+
+**LLM plan.** A worker generates the plan as JSON and validates it against a schema. If the call fails after retries, it falls back to the rule-based template above and sets `plan_source: "template"`.
 
 **Auth.** Argon2id passwords, 15-minute RS256 JWTs and refresh tokens. Verify signature, `iss`, `aud` and `exp`; pin the algorithm to RS256; publish public keys with a `kid`. Roles are `homeowner` and `contractor`. A non-owned resource returns 404, not 403. The AI agent only gets the read-only search tool.
 
@@ -143,7 +155,7 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 - [x] Conformance check of the running service against the OpenAPI file (linting is not enough): `npm run conformance`
 - [x] A naive read-then-write version that reproduces the double-booking, shown next to the fix: `npm run race`
 - [x] Written justification of optimistic vs. pessimistic control, under Core design
-- [ ] Per-user authorization owned by the service layer, which passes the caller into scoped repository queries
+- [x] Per-user authorization owned by the service layer, which passes the caller into scoped repository queries (projects, slots and bookings)
 - [ ] Liveness and readiness checks; structured logs with a correlation ID
 - [ ] Idempotency key on the foreign call (Mailpit will not dedupe)
 - [ ] One error handler: never crash, never leak a stack trace, including on malformed JSON
@@ -154,9 +166,9 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 
 **Before the Nov 12 milestone**
 - [x] Finalize the OpenAPI contract
-- [ ] Repo scaffold, Docker Compose, migrations, seed data, health checks, logging
+- [x] Repo scaffold, Docker Compose, migrations, seed data, health checks, logging
 - [ ] Auth: RS256 tokens, roles, error model
-- [ ] Projects, contractors, slots, conformance check
+- [x] Projects, contractors, slots, conformance check
 - [x] `POST /bookings`, confirm/decline, idempotency, race script, IDOR tests
 
 **Before the Dec 3 freeze**

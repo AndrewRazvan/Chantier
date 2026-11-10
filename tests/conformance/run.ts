@@ -94,6 +94,8 @@ const tag = randomUUID().slice(0, 8);
 const homeowner = { email: `homeowner-${tag}@conformance.chantier.invalid`, token: '', refresh: '' };
 const contractor = { email: `contractor-${tag}@conformance.chantier.invalid`, token: '' };
 const companyName = `Conformance ${tag}`;
+const flow = { projectId: '', taskId: '', slotId: '', contractorId: '' };
+const HOUR = 60 * 60 * 1000;
 
 async function operations() {
   await check('GET /healthz reports liveness', async () => {
@@ -200,8 +202,132 @@ async function contractors() {
   });
 }
 
-// Projects and slots cannot be created through the API yet, so only the refusals are
-// exercised here. tests/bookings.integration.test.ts checks the successful responses.
+async function projects() {
+  const create = (token: string | undefined, body: object) =>
+    call({ method: 'post', path: '/v1/projects', token, body });
+  const getProject = (projectId: string, token: string) =>
+    call({ path: '/v1/projects/{projectId}', params: { projectId }, token });
+  const description = 'Redo my kitchen and move the sink to the island';
+
+  await check('POST /v1/projects answers 202 with a pending plan', async () => {
+    const reply = await create(homeowner.token, { description, region: 'Laval', address: '1 rue Conformance' });
+    expectStatus(reply, 202);
+    expectTrue(reply.body.planStatus === 'pending' && reply.body.tasks.length === 0, 'not pending');
+    flow.projectId = reply.body.id;
+  });
+  await check('the worker writes the plan; GET /v1/projects/{projectId} shows it', async () => {
+    // The worker polls every few seconds, so this waits for it rather than for the request.
+    let reply = await getProject(flow.projectId, homeowner.token);
+    for (let tries = 0; reply.body.planStatus === 'pending' && tries < 30; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      reply = await getProject(flow.projectId, homeowner.token);
+    }
+    expectStatus(reply, 200);
+    expectTrue(reply.body.planStatus === 'ready', `plan is ${reply.body.planStatus}; is the worker running?`);
+    const plumbing = reply.body.tasks.find((task: { trade: string }) => task.trade === 'plumbing');
+    expectTrue(Boolean(plumbing), 'the kitchen plan has no plumbing task');
+    flow.taskId = plumbing.id;
+  });
+  await check('GET /v1/projects lists the caller’s projects', async () => {
+    const reply = await call({ path: '/v1/projects', token: homeowner.token });
+    expectStatus(reply, 200);
+    expectTrue(reply.body.projects.some((p: { id: string }) => p.id === flow.projectId), 'project missing');
+  });
+  await check('GET /v1/projects/{projectId} refuses a contractor with 403', async () => {
+    expectStatus(await getProject(flow.projectId, contractor.token), 403, 'forbidden');
+  });
+  await check('GET /v1/projects/{projectId} answers an unknown project with 404', async () => {
+    expectStatus(await getProject(randomUUID(), homeowner.token), 404, 'not_found');
+  });
+  await check('POST /v1/projects refuses an unknown region with 422', async () => {
+    const reply = await create(homeowner.token, { description, region: 'Toronto', address: '1 rue Conformance' });
+    expectStatus(reply, 422, 'validation_error');
+  });
+}
+
+async function slots() {
+  const start = new Date(Math.ceil(Date.now() / HOUR) * HOUR + 72 * HOUR);
+  const body = { startsAt: start.toISOString(), endsAt: new Date(start.getTime() + HOUR).toISOString() };
+  const key = randomUUID();
+  const publish = (token: string, headers: Record<string, string>) =>
+    call({ method: 'post', path: '/v1/contractors/me/slots', token, headers, body });
+  const day = { to: new Date(start.getTime() + 24 * HOUR).toISOString() };
+
+  await check('POST /v1/contractors/me/slots publishes an open slot', async () => {
+    const reply = await publish(contractor.token, { 'Idempotency-Key': key });
+    expectStatus(reply, 201);
+    flow.slotId = reply.body.id;
+    flow.contractorId = reply.body.contractorId;
+  });
+  await check('POST /v1/contractors/me/slots replays a retry with the same key', async () => {
+    const reply = await publish(contractor.token, { 'Idempotency-Key': key });
+    expectStatus(reply, 201);
+    expectTrue(reply.body.id === flow.slotId, 'the retry created a second slot');
+  });
+  await check('POST /v1/contractors/me/slots refuses a second slot at that time with 409', async () => {
+    expectStatus(await publish(contractor.token, { 'Idempotency-Key': randomUUID() }), 409, 'slot_exists');
+  });
+  await check('POST /v1/contractors/me/slots refuses a homeowner with 403', async () => {
+    expectStatus(await publish(homeowner.token, { 'Idempotency-Key': randomUUID() }), 403, 'forbidden');
+  });
+  await check('GET /v1/contractors/{contractorId}/slots lists open slots without a token', async () => {
+    const reply = await call({
+      path: '/v1/contractors/{contractorId}/slots',
+      params: { contractorId: flow.contractorId },
+      query: day,
+    });
+    expectStatus(reply, 200);
+    expectTrue(reply.body.slots.some((s: { id: string }) => s.id === flow.slotId), 'slot missing');
+  });
+  await check('GET /v1/contractors/{contractorId}/slots refuses a 60-day range with 422', async () => {
+    const reply = await call({
+      path: '/v1/contractors/{contractorId}/slots',
+      params: { contractorId: flow.contractorId },
+      query: { from: start.toISOString(), to: new Date(start.getTime() + 60 * 24 * HOUR).toISOString() },
+    });
+    expectStatus(reply, 422, 'validation_error');
+  });
+  await check('GET /v1/contractors/me/slots lists the caller’s slots', async () => {
+    const reply = await call({ path: '/v1/contractors/me/slots', token: contractor.token, query: day });
+    expectStatus(reply, 200);
+    expectTrue(reply.body.slots.some((s: { id: string }) => s.id === flow.slotId), 'slot missing');
+  });
+}
+
+/** The main workflow end to end: book the published slot for the planned task, then confirm. */
+async function bookingFlow() {
+  let bookingId = '';
+  await check('POST /v1/bookings holds the slot for the planned task', async () => {
+    const reply = await call({
+      method: 'post',
+      path: '/v1/bookings',
+      token: homeowner.token,
+      headers: { 'Idempotency-Key': randomUUID() },
+      body: { slotId: flow.slotId, projectId: flow.projectId, taskId: flow.taskId },
+    });
+    expectStatus(reply, 201);
+    bookingId = reply.body.id;
+  });
+  await check('the held slot leaves the public list', async () => {
+    const reply = await call({
+      path: '/v1/contractors/{contractorId}/slots',
+      params: { contractorId: flow.contractorId },
+    });
+    expectTrue(!reply.body.slots.some((s: { id: string }) => s.id === flow.slotId), 'held slot still listed');
+  });
+  await check('POST /v1/bookings/{bookingId}/confirm confirms it', async () => {
+    const reply = await call({
+      method: 'post',
+      path: '/v1/bookings/{bookingId}/confirm',
+      params: { bookingId },
+      token: contractor.token,
+    });
+    expectStatus(reply, 200);
+    expectTrue(reply.body.status === 'confirmed', 'not confirmed');
+  });
+}
+
+// Refusals only; bookingFlow() exercises the successful responses.
 async function bookings() {
   const unknownId = randomUUID();
   const body = { slotId: unknownId, projectId: unknownId, taskId: unknownId };
@@ -246,7 +372,10 @@ console.log(`Conformance run against ${BASE_URL}`);
 await operations();
 await auth();
 await contractors();
+await projects();
+await slots();
 await bookings();
+await bookingFlow();
 
 const missing = contract.operations().filter((operation) => !exercised.has(operation));
 console.log(`\n${checks - failed}/${checks} checks passed`);

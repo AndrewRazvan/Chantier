@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { AuthService } from '../src/domain/auth-service.js';
 import type { BookingService } from '../src/domain/booking-service.js';
 import type { ContractorService } from '../src/domain/contractor-service.js';
+import type { ProjectService } from '../src/domain/project-service.js';
+import type { SlotService } from '../src/domain/slot-service.js';
 import { createApp } from '../src/interface/app.js';
 import { errorHandler } from '../src/interface/errors.js';
 import { createTestTokens } from './support.js';
@@ -15,6 +17,8 @@ const auth = {
   tokens: await createTestTokens(),
   contractorService: {} as ContractorService,
   bookingService: {} as BookingService,
+  projectService: {} as ProjectService,
+  slotService: {} as SlotService,
 };
 const app = createApp({ db: healthyDb, logger, ...auth });
 
