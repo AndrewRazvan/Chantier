@@ -28,6 +28,15 @@ services:
         condition: service_healthy
     restart: "no"
 
+  # Demo accounts, contractors and slots. Safe to rerun: it only adds what is missing.
+  seed:
+    <<: *app
+    command: ["node", "dist/tools/seed.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
   keys:
     <<: *app
     command: ["node", "dist/tools/generate-jwt-key.js"]
@@ -43,7 +52,7 @@ services:
     volumes:
       - jwt-keys:/app/keys:ro
     depends_on:
-      migrate:
+      seed:
         condition: service_completed_successfully
       keys:
         condition: service_completed_successfully
