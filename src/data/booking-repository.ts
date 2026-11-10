@@ -9,6 +9,7 @@ import type {
   SlotToBook,
   StoredResponse,
 } from '../domain/booking-service.js';
+import { claimIdempotencyKey, saveIdempotentResponse } from './idempotency.js';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -74,39 +75,16 @@ async function selectBooking(db: Queryable, bookingId: string, partyId: string) 
 class PgBookingTransaction implements BookingTransaction {
   constructor(private readonly client: pg.PoolClient) {}
 
-  async claimIdempotencyKey(
+  claimIdempotencyKey(
     callerId: string,
     key: string,
     requestHash: string,
   ): Promise<StoredResponse | null> {
-    // If another open transaction inserted the same key, Postgres blocks here until it
-    // ends. It then either finds that row committed (0 rows) or inserts ours.
-    const inserted = await this.client.query(
-      `INSERT INTO idempotency_keys (caller_id, key, request_hash) VALUES ($1, $2, $3)
-       ON CONFLICT (caller_id, key) DO NOTHING`,
-      [callerId, key, requestHash],
-    );
-    if (inserted.rowCount === 1) {
-      return null;
-    }
-    const { rows } = await this.client.query<{ request_hash: string; response_body: unknown }>(
-      `SELECT request_hash, response_body FROM idempotency_keys WHERE caller_id = $1 AND key = $2`,
-      [callerId, key],
-    );
-    return { requestHash: rows[0]!.request_hash, body: rows[0]!.response_body };
+    return claimIdempotencyKey(this.client, callerId, key, requestHash);
   }
 
-  async saveIdempotentResponse(
-    callerId: string,
-    key: string,
-    status: number,
-    body: unknown,
-  ): Promise<void> {
-    await this.client.query(
-      `UPDATE idempotency_keys SET response_status = $3, response_body = $4::jsonb
-       WHERE caller_id = $1 AND key = $2`,
-      [callerId, key, status, JSON.stringify(body)],
-    );
+  saveIdempotentResponse(callerId: string, key: string, status: number, body: unknown) {
+    return saveIdempotentResponse(this.client, callerId, key, status, body);
   }
 
   async findOwnedProjectTask(projectId: string, taskId: string, ownerId: string) {
