@@ -6,6 +6,8 @@ import type { Database } from '../data/db.js';
 import type { AuthService } from '../domain/auth-service.js';
 import type { BookingService } from '../domain/booking-service.js';
 import type { ContractorService } from '../domain/contractor-service.js';
+import type { ProjectService } from '../domain/project-service.js';
+import type { SlotService } from '../domain/slot-service.js';
 import type { TokenService } from '../domain/token-service.js';
 import type { Logger } from '../logger.js';
 import { authRoutes } from './auth.js';
@@ -14,6 +16,8 @@ import { contractorRoutes } from './contractors.js';
 import { correlation } from './correlation.js';
 import { errorHandler, notFound } from './errors.js';
 import { healthRoutes } from './health.js';
+import { projectRoutes } from './projects.js';
+import { slotRoutes } from './slots.js';
 
 export interface AppDependencies {
   db: Pick<Database, 'ping'>;
@@ -22,6 +26,8 @@ export interface AppDependencies {
   tokens: TokenService;
   contractorService: ContractorService;
   bookingService: BookingService;
+  projectService: ProjectService;
+  slotService: SlotService;
 }
 
 export function createApp({
@@ -31,6 +37,8 @@ export function createApp({
   tokens,
   contractorService,
   bookingService,
+  projectService,
+  slotService,
 }: AppDependencies): Express {
   const contract = parse(readFileSync('openapi/openapi.yaml', 'utf8')) as object;
 
@@ -52,6 +60,8 @@ export function createApp({
   app.use('/v1', authRoutes(authService, tokens));
   app.use('/v1', contractorRoutes(contractorService));
   app.use('/v1', bookingRoutes(bookingService, tokens));
+  app.use('/v1', projectRoutes(projectService, tokens));
+  app.use('/v1', slotRoutes(slotService, tokens));
   // Feature routers mount here, under /v1.
 
   app.use(notFound);

@@ -7,6 +7,8 @@ import { createDatabase } from '../src/data/db.js';
 import type { AuthService } from '../src/domain/auth-service.js';
 import { BookingService } from '../src/domain/booking-service.js';
 import type { ContractorService } from '../src/domain/contractor-service.js';
+import type { ProjectService } from '../src/domain/project-service.js';
+import type { SlotService } from '../src/domain/slot-service.js';
 import type { Role } from '../src/domain/token-service.js';
 import { createApp } from '../src/interface/app.js';
 import { Contract } from './conformance/contract.js';
@@ -27,6 +29,8 @@ describe.skipIf(!url)('bookings against Postgres', async () => {
     tokens,
     contractorService: {} as ContractorService,
     bookingService: new BookingService(new BookingRepository(db.pool)),
+    projectService: {} as ProjectService,
+    slotService: {} as SlotService,
   });
 
   afterAll(async () => {

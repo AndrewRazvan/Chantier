@@ -4,9 +4,13 @@ import { AuthRepository } from './data/auth-repository.js';
 import { BookingRepository } from './data/booking-repository.js';
 import { ContractorRepository } from './data/contractor-repository.js';
 import { createDatabase } from './data/db.js';
+import { ProjectRepository } from './data/project-repository.js';
+import { SlotRepository } from './data/slot-repository.js';
 import { AuthService } from './domain/auth-service.js';
 import { BookingService } from './domain/booking-service.js';
 import { ContractorService } from './domain/contractor-service.js';
+import { ProjectService } from './domain/project-service.js';
+import { SlotService } from './domain/slot-service.js';
 import { TokenService } from './domain/token-service.js';
 import { createApp } from './interface/app.js';
 import { createLogger } from './logger.js';
@@ -27,8 +31,19 @@ const tokens = await TokenService.create({
 const authService = new AuthService(new AuthRepository(db.pool), tokens);
 const contractorService = new ContractorService(new ContractorRepository(db.pool));
 const bookingService = new BookingService(new BookingRepository(db.pool));
+const projectService = new ProjectService(new ProjectRepository(db.pool));
+const slotService = new SlotService(new SlotRepository(db.pool));
 
-const app = createApp({ db, logger, authService, tokens, contractorService, bookingService });
+const app = createApp({
+  db,
+  logger,
+  authService,
+  tokens,
+  contractorService,
+  bookingService,
+  projectService,
+  slotService,
+});
 const server = app.listen(config.port, () => {
   logger.info({ port: config.port }, 'api listening');
 });
