@@ -21,3 +21,37 @@ Real cases where an AI assistant's output was wrong, incomplete or unsafe, and w
 **What was wrong.** The code was right but the explanation was not, and it is exactly what an oral defense asks about. `FOR UPDATE` is what prevents double planning: it holds the row lock until `COMMIT`. Without `SKIP LOCKED`, a second worker would wait, then re-check `plan_status = 'pending'` against the committed row (READ COMMITTED) and find nothing to do. `SKIP LOCKED` only spares it the wait so it can move on to another project. The unique `(project_id, position)` index and the conditional `UPDATE ... WHERE plan_status = 'pending'` are backstops.
 
 **What we changed.** Rewrote the comment in `src/data/plan-repository.ts` to name each mechanism and what it does. The test "plans a project once even when two workers race for it" fires four planners at one project and checks that exactly one plans it.
+
+## Every contractor saw the same made-up company (Andrew Ungureanu, Nov 8)
+
+**Prompt.** Build the test front end: "keep it simple and professional and non ai looking".
+
+**What it produced.** A contractor page that showed one hardcoded company, "Électricité Bouchard", and its sample times to every contractor account, because the backend had no contractor profiles yet. The shortcut was mentioned in one line of a long summary.
+
+**What was wrong.** After registering as a contractor, I saw another company's name and calendar on my own account and questioned it. The placeholder also hid a real gap: contractor search had no real data to read, because nothing stored a contractor's company, trade or regions.
+
+**What we changed.** Registration now collects company name, trade and regions, and `createUser` in `src/data/auth-repository.ts` creates the account and the company in one transaction, so a contractor can never exist without one. Added migration `002_contractors` and tests that an invalid profile creates no account. `GET /v1/me` returns the profile, and the contractor page shows it.
+
+## Compose file crashed on its first build (Andrew Ungureanu, Nov 8)
+
+**Prompt.** "ok lets start with the tech stack … can you set up everything"
+
+**What it produced.** A Compose file in which `api`, `worker` and `migrate` all had `build: .` and the same image name.
+
+**What was wrong.** The three builds ran at the same time and failed with `image "docker.io/library/chantier:latest": already exists`. Nothing started.
+
+**What we changed.** Only `api` builds the image. `worker` and `migrate` reuse it with `pull_policy: never`. We confirmed the fix by running the whole stack, then stopping Postgres to check that `/readyz` returns 503 and recovers.
+
+## A test passed while the bug was still there (Andrew Ungureanu, Nov 8)
+
+**Prompt.** Same front-end task.
+
+**What it produced.** A style for time-slot buttons in which the hover rule overrode the selected rule, so a selected slot showed white text on light gray while the mouse was over it. The check written to confirm the fix passed.
+
+**What was wrong.** The check read the colors during the 150 ms transition and found white text on a white background, and it only tested that the color had changed, not that it was readable. A screenshot showed the bug, and the passing check would have hidden it.
+
+**What we changed.** Added a hover rule for the selected state, and changed the check to wait for the transition and require the exact expected colors: white text on the dark ink color.
+
+## To add: Mohamad Addasi and Mijan Ullah
+
+Add at least one real case each, in the same format: the prompt, what the AI produced, what was wrong, and what you changed. Good candidates are places where you had to correct AI-written code or explanations in the contract, the conformance check, the booking claim, idempotency or the race script.
