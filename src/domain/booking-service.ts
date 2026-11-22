@@ -65,6 +65,8 @@ export interface BookingTransaction {
   holdSlot(slotId: string): Promise<boolean>;
   /** The new booking's id, or which live-booking rule the database refused. */
   insertBooking(booking: NewBooking): Promise<string | 'slot_taken' | 'task_taken'>;
+  /** The contractor notice, committed only if this hold commits. */
+  enqueueSlotHeld(bookingId: string): Promise<void>;
   findBooking(bookingId: string, partyId: string): Promise<Booking | null>;
   /**
    * Moves a pending booking on the contractor's own slot to `status` in one statement,
@@ -159,7 +161,7 @@ export class BookingService {
 
   /**
    * Holds one slot for one task of the caller's project. The idempotency key, the slot
-   * hold and the booking commit together or not at all.
+   * hold, the booking and the contractor notice commit together or not at all.
    */
   async create(
     caller: Caller,
@@ -223,6 +225,7 @@ export class BookingService {
       if (!booking) {
         throw new Error('a booking created in this transaction could not be read back');
       }
+      await tx.enqueueSlotHeld(bookingId);
       await tx.saveIdempotentResponse(caller.id, key, 201, booking);
       return { booking, replayed: false };
     });

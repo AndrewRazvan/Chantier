@@ -25,6 +25,7 @@ function fakeStore({
   trade = 'electrical',
 } = {}) {
   const inserted: NewBooking[] = [];
+  const enqueued: string[] = [];
   let transactions = 0;
   let storedHash = '';
   const tx = {
@@ -46,6 +47,9 @@ function fakeStore({
       inserted.push(booking);
       return 'new-booking-id';
     },
+    async enqueueSlotHeld(bookingId: string) {
+      enqueued.push(bookingId);
+    },
     async findBooking(id: string) {
       return { id } as Booking;
     },
@@ -59,7 +63,7 @@ function fakeStore({
       return null;
     },
   };
-  return { store, inserted, transactions: () => transactions, hash: () => storedHash };
+  return { store, inserted, enqueued, transactions: () => transactions, hash: () => storedHash };
 }
 
 const service = (store: BookingStore) => new BookingService(store, () => NOW);
@@ -82,6 +86,21 @@ describe('creating a booking', () => {
     const fake = fakeStore();
     await service(fake.store).create(HOMEOWNER, KEY, { ...BODY, slotId: BODY.slotId.toUpperCase() });
     expect(fake.inserted[0]).toMatchObject({ ...BODY, note: '', homeownerId: HOMEOWNER.id });
+  });
+
+  it('enqueues the contractor notice in the same transaction as the hold', async () => {
+    const fake = fakeStore();
+    await service(fake.store).create(HOMEOWNER, KEY, BODY);
+    expect(fake.enqueued).toEqual(['new-booking-id']);
+  });
+
+  it('does not enqueue a notice when the request is replayed', async () => {
+    const first = fakeStore();
+    await service(first.store).create(HOMEOWNER, KEY, BODY);
+    const earlier = { id: 'earlier-booking' };
+    const retry = fakeStore({ stored: { requestHash: first.hash(), body: earlier } });
+    await service(retry.store).create(HOMEOWNER, KEY, BODY);
+    expect(retry.enqueued).toEqual([]);
   });
 
   it('replays the stored response without booking again', async () => {
