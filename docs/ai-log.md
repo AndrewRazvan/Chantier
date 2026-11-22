@@ -2,6 +2,26 @@
 
 Real cases where an AI assistant's output was wrong, incomplete or unsafe, and what we changed. The report picks 3-5 of these. Newest first. Each entry names the founder who caught it.
 
+## Mailpit rejected the idempotency header (Mijan Ullah, Nov 22)
+
+**Prompt.** Send the contractor notice through the Mailpit container, and put the outbox idempotency key on that call because Mailpit will not dedupe.
+
+**What it produced.** A client that posted `Headers` as a map of string arrays, which is how a lot of mail APIs are typed. Its unit test checked for that shape and passed.
+
+**What was wrong.** Mailpit 1.27 (the image in Compose) decodes `Headers` as `map[string]string`. The array value was a 400, `json: cannot unmarshal array into Go struct field .Headers of type string`, and the message was never stored. Every retry would have failed the same way, so a booking would dead-letter even with Mailpit healthy.
+
+**What we changed.** Header values are strings. A live `POST /api/v1/send` then showed `Idempotency-Key` and `Message-ID` on the stored raw message. The unit test expects the string form.
+
+## A crashed last attempt would poison the outbox (Mijan Ullah, Nov 22)
+
+**Prompt.** Same task: six attempts, then mark the notice dead.
+
+**What it produced.** The claim did `attempts = attempts + 1`, and the migration checked `attempts <= 6`. The happy-path test, which dies only after the dead-letter update, passed.
+
+**What was wrong.** If the worker counted the sixth attempt and then died before marking the row dead, the next tick tried to store 7. The check rejected it, the transaction rolled back, and every later tick hit the same error. The homeowner was never told, and the row never became the dead letter a person is supposed to review.
+
+**What we changed.** The claim stores `LEAST(attempts + 1, 6)`. `tests/notifications.integration.test.ts` leaves a row pending with `attempts = 6` and checks that the next delivery marks it dead without releasing the slot. The test failed on the check constraint before that change.
+
 ## Plan worker would stall on a project it could not plan (Anthony Lim, Nov 9)
 
 **Prompt.** Build the projects endpoints and a worker that turns pending projects into a rule-based plan, following the README's plan for projects and slots.
