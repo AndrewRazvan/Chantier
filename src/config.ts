@@ -2,6 +2,8 @@ export interface Config {
   port: number;
   databaseUrl: string;
   logLevel: string;
+  /** Mailpit base URL. The API does not send mail; the worker does. */
+  mailpitUrl: string;
 }
 
 export interface AuthConfig {
@@ -36,5 +38,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error('PORT must be a valid port number');
   }
 
-  return { port, databaseUrl, logLevel: env.LOG_LEVEL ?? 'info' };
+  return {
+    port,
+    databaseUrl,
+    logLevel: env.LOG_LEVEL ?? 'info',
+    mailpitUrl: env.MAILPIT_URL ?? 'http://127.0.0.1:8025',
+  };
 }

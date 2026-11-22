@@ -66,9 +66,14 @@ services:
   worker:
     <<: *app
     command: ["node", "dist/worker/index.js"]
+    environment:
+      <<: *app-env
+      MAILPIT_URL: http://mailpit:8025
     depends_on:
       migrate:
         condition: service_completed_successfully
+      mailpit:
+        condition: service_started
     restart: unless-stopped
 
   mailpit:
