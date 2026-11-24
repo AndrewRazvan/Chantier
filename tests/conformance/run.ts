@@ -30,6 +30,7 @@ interface Reply {
   status: number;
   /** Already checked against the contract, so checks may read it freely. */
   body: any;
+  headers: Headers;
 }
 
 /** Sends one request and fails unless the response matches the contract. */
@@ -59,7 +60,7 @@ async function call({ method = 'get', path, params = {}, query = {}, ...rest }: 
   if (problems.length > 0) {
     throw new Error(problems.join('\n        '));
   }
-  return { status: response.status, body } as Reply;
+  return { status: response.status, body, headers: response.headers } as Reply;
 }
 
 function expectStatus(reply: Reply, status: number, code?: string): void {
@@ -368,6 +369,33 @@ async function bookings() {
   }
 }
 
+// Runs last: it uses up the homeowner's buckets. Each attempt is refused after the limiter
+// (422 or 404), so it spends a token without creating anything.
+async function rateLimits() {
+  const attempts = {
+    '/v1/projects': () => call({ method: 'post', path: '/v1/projects', token: homeowner.token, body: {} }),
+    '/v1/bookings': () =>
+      call({
+        method: 'post',
+        path: '/v1/bookings',
+        token: homeowner.token,
+        headers: { 'Idempotency-Key': randomUUID() },
+        body: { slotId: randomUUID(), projectId: randomUUID(), taskId: randomUUID() },
+      }),
+  };
+  for (const [path, attempt] of Object.entries(attempts)) {
+    await check(`POST ${path} answers 429 rate_limited with Retry-After once the bucket is empty`, async () => {
+      let reply = await attempt();
+      for (let sent = 1; reply.status !== 429 && sent < 100; sent++) {
+        reply = await attempt();
+      }
+      expectStatus(reply, 429, 'rate_limited');
+      const retryAfter = Number(reply.headers.get('retry-after'));
+      expectTrue(Number.isInteger(retryAfter) && retryAfter >= 1, `bad Retry-After: ${retryAfter}`);
+    });
+  }
+}
+
 console.log(`Conformance run against ${BASE_URL}`);
 await operations();
 await auth();
@@ -376,6 +404,7 @@ await projects();
 await slots();
 await bookings();
 await bookingFlow();
+await rateLimits();
 
 const missing = contract.operations().filter((operation) => !exercised.has(operation));
 console.log(`\n${checks - failed}/${checks} checks passed`);
