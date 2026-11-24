@@ -6,6 +6,7 @@ export interface DemoContractor {
   companyName: string;
   trade: string;
   regions: string[];
+  languages: string[];
 }
 
 export interface DemoData {
@@ -58,10 +59,13 @@ export async function seedDemoData(pool: pg.Pool, data: DemoData): Promise<SeedS
     for (const contractor of data.contractors) {
       const userId = await upsertUser(contractor.email, 'contractor');
       await client.query(
-        `INSERT INTO contractors (user_id, company_name, trade, regions)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (user_id) DO NOTHING`,
-        [userId, contractor.companyName, contractor.trade, contractor.regions],
+        // A database seeded before migration 010 has these contractors with no languages:
+        // fill those in, but never overwrite a list someone has set.
+        `INSERT INTO contractors (user_id, company_name, trade, regions, languages)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (user_id) DO UPDATE SET languages = EXCLUDED.languages
+           WHERE contractors.languages = '{}'`,
+        [userId, contractor.companyName, contractor.trade, contractor.regions, contractor.languages],
       );
     }
 
