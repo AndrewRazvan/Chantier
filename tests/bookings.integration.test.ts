@@ -149,6 +149,14 @@ describe.skipIf(!url)('bookings against Postgres', async () => {
       expect(hold).toBeGreaterThan(24 * HOUR - 60_000);
       expect(hold).toBeLessThanOrEqual(24 * HOUR);
       expect(await slotStatus(slotId)).toBe('held');
+      const notice = await one<{ kind: string; idempotency_key: string; total: string }>(
+        `SELECT kind, idempotency_key, count(*) OVER ()::text AS total
+         FROM notification_outbox WHERE booking_id = $1`,
+        [res.body.id],
+      );
+      expect(notice.total).toBe('1');
+      expect(notice.kind).toBe('slot_held');
+      expect(notice.idempotency_key).toBe(`slot_held:${res.body.id}`);
     });
 
     it('ends the hold when the slot starts if that comes first', async () => {
@@ -192,6 +200,11 @@ describe.skipIf(!url)('bookings against Postgres', async () => {
       expect(retry.headers.location).toBe(first.headers.location);
       expect(retry.body).toEqual(first.body);
       expect(await liveBookings(slotId)).toBe(1);
+      const { total } = await one<{ total: string }>(
+        `SELECT count(*)::text AS total FROM notification_outbox WHERE booking_id = $1`,
+        [first.body.id],
+      );
+      expect(total).toBe('1');
     });
 
     it('gives eight simultaneous identical clicks one booking', async () => {

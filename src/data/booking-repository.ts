@@ -10,6 +10,7 @@ import type {
   StoredResponse,
 } from '../domain/booking-service.js';
 import { claimIdempotencyKey, saveIdempotentResponse } from './idempotency.js';
+import { enqueueSlotHeldNotice } from './notification-repository.js';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -152,6 +153,10 @@ class PgBookingTransaction implements BookingTransaction {
 
   findBooking(bookingId: string, partyId: string): Promise<Booking | null> {
     return selectBooking(this.client, bookingId, partyId);
+  }
+
+  enqueueSlotHeld(bookingId: string): Promise<void> {
+    return enqueueSlotHeldNotice(this.client, bookingId);
   }
 
   async settlePendingBooking(
