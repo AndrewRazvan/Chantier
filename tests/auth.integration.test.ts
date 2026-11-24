@@ -68,7 +68,17 @@ describe.skipIf(!url)('auth against Postgres', async () => {
     const me = await request(app)
       .get('/v1/me')
       .set('Authorization', `Bearer ${session.body.accessToken}`);
-    expect(me.body).toEqual({ id: created.body.id, role: 'contractor', contractor });
+    // Registered without languages, as a 0.2.0 client would: the profile says none.
+    expect(me.body).toEqual({ id: created.body.id, role: 'contractor', contractor: { ...contractor, languages: [] } });
+  });
+
+  it('stores the languages a contractor registers with (0.3.0), without duplicates', async () => {
+    const email = newEmail();
+    const contractor = { companyName: 'Électricité Test', trade: 'electrical', regions: ['Laval'] };
+    await register(email, { role: 'contractor', contractor: { ...contractor, languages: ['fr', 'en', 'fr'] } }).expect(201);
+    const session = await login(email).expect(200);
+    const me = await request(app).get('/v1/me').set('Authorization', `Bearer ${session.body.accessToken}`);
+    expect(me.body.contractor).toEqual({ ...contractor, languages: ['fr', 'en'] });
   });
 
   it('gives homeowners no contractor profile', async () => {
@@ -87,6 +97,10 @@ describe.skipIf(!url)('auth against Postgres', async () => {
       ['no regions', { ...valid, regions: [] }],
       ['unknown region', { ...valid, regions: ['Atlantis'] }],
       ['regions not a list', { ...valid, regions: 'Laval' }],
+      ['languages not a list', { ...valid, languages: 'fr' }],
+      ['an upper-case language', { ...valid, languages: ['FR'] }],
+      ['a three-letter language', { ...valid, languages: ['fra'] }],
+      ['too many languages', { ...valid, languages: 'abcdefghijk'.split('').map((c) => `${c}a`) }],
     ])('rejects %s and creates no account', async (_name, contractor) => {
       const email = newEmail();
       const res = await register(email, { role: 'contractor', contractor });

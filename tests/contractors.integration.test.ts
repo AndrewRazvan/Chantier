@@ -10,6 +10,7 @@ import { ContractorService, type Contractor } from '../src/domain/contractor-ser
 import type { ProjectService } from '../src/domain/project-service.js';
 import type { SlotService } from '../src/domain/slot-service.js';
 import { createApp } from '../src/interface/app.js';
+import { Contract } from './conformance/contract.js';
 import { createTestTokens, noRateLimit } from './support.js';
 
 // Needs a migrated Postgres, like the other integration tests.
@@ -34,6 +35,7 @@ describe.skipIf(!url)('GET /v1/contractors against Postgres', async () => {
   const tag = randomUUID().slice(0, 8);
   const ids: Record<string, string> = {};
 
+  /** Inserts without a languages column, the way code written before migration 010 does. */
   async function addContractor(key: string, name: string, trade: string, regions: string[]) {
     const user = await db.pool.query<{ id: string }>(
       `INSERT INTO users (email, password_hash, role) VALUES ($1, 'x', 'contractor') RETURNING id`,
@@ -52,6 +54,8 @@ describe.skipIf(!url)('GET /v1/contractors against Postgres', async () => {
     await addContractor('otherLavalPlumber', 'A Plomberie', 'plumbing', ['Laval']);
     await addContractor('quebecPlumber', 'C Plomberie', 'plumbing', ['Québec']);
     await addContractor('lavalElectrician', 'D Électricité', 'electrical', ['Laval']);
+    await db.pool.query(`UPDATE contractors SET languages = '{fr,en}' WHERE id = $1`, [ids.lavalPlumber]);
+    await db.pool.query(`UPDATE contractors SET languages = '{fr,es}' WHERE id = $1`, [ids.quebecPlumber]);
   });
 
   afterAll(async () => {
@@ -77,7 +81,13 @@ describe.skipIf(!url)('GET /v1/contractors against Postgres', async () => {
   it('exposes only the public profile fields', async () => {
     const res = await search({ trade: 'electrical', region: 'Laval', limit: '100' });
     expect(ours(res.body)).toEqual([
-      { id: ids.lavalElectrician, name: `D Électricité ${tag}`, trade: 'electrical', regions: ['Laval'] },
+      {
+        id: ids.lavalElectrician,
+        name: `D Électricité ${tag}`,
+        trade: 'electrical',
+        regions: ['Laval'],
+        languages: [],
+      },
     ]);
   });
 
@@ -98,6 +108,48 @@ describe.skipIf(!url)('GET /v1/contractors against Postgres', async () => {
 
   it('needs no token', async () => {
     expect((await search({})).status).toBe(200);
+  });
+
+  describe('languages (0.3.0)', () => {
+    const contract = Contract.load('openapi/openapi.yaml');
+
+    it('filters by language, and a contractor who has not said matches no language', async () => {
+      const res = await search({ trade: 'plumbing', language: 'fr', limit: '100' });
+      expect(ours(res.body).map((c) => c.id)).toEqual([ids.lavalPlumber, ids.quebecPlumber]);
+      const spanish = await search({ trade: 'plumbing', language: 'es', limit: '100' });
+      expect(ours(spanish.body).map((c) => c.id)).toEqual([ids.quebecPlumber]);
+    });
+
+    it('combines the language filter with trade and region', async () => {
+      const res = await search({ trade: 'plumbing', region: 'Laval', language: 'en', limit: '100' });
+      expect(ours(res.body).map((c) => c.id)).toEqual([ids.lavalPlumber]);
+    });
+
+    it('gives a 0.2.0 client the same contractors as before, plus a field it can ignore', async () => {
+      // The request an old client sends has no language parameter.
+      const res = await search({ trade: 'plumbing', limit: '100' });
+      expect(ours(res.body).map((c) => c.id)).toEqual([
+        ids.otherLavalPlumber,
+        ids.lavalPlumber,
+        ids.quebecPlumber,
+      ]);
+      const { languages, ...asBefore } = ours(res.body)[1]!;
+      expect(languages).toEqual(['fr', 'en']);
+      expect(asBefore).toEqual({
+        id: ids.lavalPlumber,
+        name: `B Plomberie ${tag}`,
+        trade: 'plumbing',
+        regions: ['Laval', 'Montréal'],
+      });
+      // The 0.2.0 Contractor schema did not list languages, and did not forbid extra fields.
+      expect(contract.check('get', '/v1/contractors', res.status, res.headers['content-type'] ?? '', res.body)).toEqual([]);
+    });
+
+    it.each(['FR', 'french', '1', ''])('rejects language=%j with 422', async (language) => {
+      const res = await search({ language });
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe('validation_error');
+    });
   });
 
   it('answers a bad filter with a 422 problem', async () => {
