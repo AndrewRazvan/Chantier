@@ -104,6 +104,21 @@ describe('renderMessage', () => {
     const message = renderMessage({ ...CONTENT, kind: 'hold_undeliverable', alternatives: [] });
     expect(message.text).toContain('No other open visits');
   });
+
+  it('tells the homeowner their request expired and lists other visits', () => {
+    const message = renderMessage({
+      ...CONTENT,
+      kind: 'hold_expired',
+      idempotencyKey: 'hold_expired:booking-1',
+      recipientEmail: 'home@demo.chantier.test',
+    });
+    expect(message.to).toBe('home@demo.chantier.test');
+    expect(message.idempotencyKey).toBe('hold_expired:booking-1');
+    expect(message.subject).toMatch(/expired/i);
+    expect(message.text).toContain('Plomberie Laval');
+    expect(message.text).toContain('Autre Plomberie');
+    expect(message.text).not.toMatch(/still held/i);
+  });
 });
 
 describe('NotificationService', () => {
