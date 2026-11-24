@@ -8,8 +8,10 @@ export interface HoldExpiryTransaction {
   /**
    * Expires one pending booking whose hold ran out by `now`, or returns null when there is
    * none. Bookings another worker or a confirm is touching are skipped, not waited on.
+   * `onlyBookingIds` limits it to those bookings, the way the planner and the notifier can
+   * be pointed at one row. The worker leaves it unset.
    */
-  expireNextHold(now: Date): Promise<ExpiredHold | null>;
+  expireNextHold(now: Date, onlyBookingIds?: string[]): Promise<ExpiredHold | null>;
   /** `held` to `open`. False if the slot was not held. */
   releaseSlot(slotId: string): Promise<boolean>;
   /** Stops the booking's undelivered notices, which describe a hold that no longer exists. */
@@ -35,17 +37,17 @@ export class HoldExpiryService {
   constructor(private readonly store: HoldExpiryStore) {}
 
   /** Expires up to `limit` holds. Stops early when none is left. */
-  async expireDue(limit: number, now = new Date()): Promise<number> {
+  async expireDue(limit: number, now = new Date(), onlyBookingIds?: string[]): Promise<number> {
     let expired = 0;
-    while (expired < limit && (await this.expireOne(now))) {
+    while (expired < limit && (await this.expireOne(now, onlyBookingIds))) {
       expired += 1;
     }
     return expired;
   }
 
-  expireOne(now: Date): Promise<ExpiredHold | null> {
+  expireOne(now: Date, onlyBookingIds?: string[]): Promise<ExpiredHold | null> {
     return this.store.transaction(async (tx) => {
-      const hold = await tx.expireNextHold(now);
+      const hold = await tx.expireNextHold(now, onlyBookingIds);
       if (!hold) {
         return null;
       }

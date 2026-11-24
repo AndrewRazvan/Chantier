@@ -9,7 +9,7 @@ import { enqueueHoldExpiredNotice } from './notification-repository.js';
 class PgHoldExpiryTransaction implements HoldExpiryTransaction {
   constructor(private readonly client: pg.PoolClient) {}
 
-  async expireNextHold(now: Date): Promise<ExpiredHold | null> {
+  async expireNextHold(now: Date, onlyBookingIds?: string[]): Promise<ExpiredHold | null> {
     // The subquery picks the oldest expired hold (bookings_expiring_idx) and locks it.
     // SKIP LOCKED: a booking that a confirm, a decline or another sweeper has locked is
     // passed over, not waited on. Once that transaction commits the booking is no longer
@@ -20,13 +20,14 @@ class PgHoldExpiryTransaction implements HoldExpiryTransaction {
        WHERE id = (
            SELECT id FROM bookings
            WHERE status = 'pending_confirmation' AND hold_expires_at <= $1
+             AND ($2::uuid[] IS NULL OR id = ANY ($2))
            ORDER BY hold_expires_at, id
            LIMIT 1
            FOR UPDATE SKIP LOCKED
          )
          AND status = 'pending_confirmation' AND hold_expires_at <= $1
        RETURNING id, slot_id`,
-      [now],
+      [now, onlyBookingIds ?? null],
     );
     const row = rows[0];
     return row ? { bookingId: row.id, slotId: row.slot_id } : null;
