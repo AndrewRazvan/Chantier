@@ -54,23 +54,41 @@ const toBooking = (row: BookingRow): Booking => ({
   task: { id: row.task_id, title: row.title, trade: row.task_trade },
 });
 
-/** The ownership rule is part of the query, so another user's booking is never read. */
+const BOOKING_SELECT = `
+  SELECT b.id, b.status, b.note, b.hold_expires_at, b.created_at,
+         s.id AS slot_id, s.starts_at, s.ends_at,
+         c.id AS contractor_id, c.company_name, c.trade AS contractor_trade,
+         p.id AS project_id, p.description, p.region, p.address,
+         t.id AS task_id, t.title, t.trade AS task_trade
+  FROM bookings b
+  JOIN slots s ON s.id = b.slot_id
+  JOIN contractors c ON c.id = s.contractor_id
+  JOIN projects p ON p.id = b.project_id
+  JOIN tasks t ON t.id = b.task_id`;
+
+/**
+ * The ownership rule is part of the query, so another user's booking is never read: the
+ * party is the homeowner who made it or the contractor whose slot it is on.
+ */
 async function selectBooking(db: Queryable, bookingId: string, partyId: string) {
   const { rows } = await db.query<BookingRow>(
-    `SELECT b.id, b.status, b.note, b.hold_expires_at, b.created_at,
-            s.id AS slot_id, s.starts_at, s.ends_at,
-            c.id AS contractor_id, c.company_name, c.trade AS contractor_trade,
-            p.id AS project_id, p.description, p.region, p.address,
-            t.id AS task_id, t.title, t.trade AS task_trade
-     FROM bookings b
-     JOIN slots s ON s.id = b.slot_id
-     JOIN contractors c ON c.id = s.contractor_id
-     JOIN projects p ON p.id = b.project_id
-     JOIN tasks t ON t.id = b.task_id
+    `${BOOKING_SELECT}
      WHERE b.id = $1 AND (b.homeowner_id = $2 OR c.user_id = $2)`,
     [bookingId, partyId],
   );
   return rows[0] ? toBooking(rows[0]) : null;
+}
+
+/** Every booking the party is on, by the same rule as `selectBooking`, soonest visit first. */
+async function selectBookings(db: Queryable, partyId: string, status: BookingStatus | null) {
+  const { rows } = await db.query<BookingRow>(
+    `${BOOKING_SELECT}
+     WHERE (b.homeowner_id = $1 OR c.user_id = $1)
+       AND ($2::booking_status IS NULL OR b.status = $2)
+     ORDER BY s.starts_at, b.id`,
+    [partyId, status],
+  );
+  return rows.map(toBooking);
 }
 
 class PgBookingTransaction implements BookingTransaction {
@@ -206,5 +224,9 @@ export class BookingRepository implements BookingStore {
 
   findBooking(bookingId: string, partyId: string): Promise<Booking | null> {
     return selectBooking(this.pool, bookingId, partyId);
+  }
+
+  listBookings(partyId: string, status: BookingStatus | null): Promise<Booking[]> {
+    return selectBookings(this.pool, partyId, status);
   }
 }
