@@ -7,7 +7,7 @@ import { homeFor } from '@/components/session';
 import { ErrorNote } from '@/components/status';
 import { signUp, type Role } from '@/lib/api';
 import { errorMessage } from '@/lib/format';
-import { REGIONS, TRADES } from '@/lib/catalog';
+import { LANGUAGES, REGIONS, TRADES, languageName } from '@/lib/catalog';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -17,8 +17,15 @@ export default function RegisterPage() {
   const [companyName, setCompanyName] = useState('');
   const [trade, setTrade] = useState(TRADES[0]!);
   const [regions, setRegions] = useState<string[]>([]);
+  const [languages, setLanguages] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  function toggleLanguage(code: string) {
+    setLanguages((current) =>
+      current.includes(code) ? current.filter((c) => c !== code) : [...current, code],
+    );
+  }
 
   function toggleRegion(region: string) {
     setRegions((current) =>
@@ -35,7 +42,7 @@ export default function RegisterPage() {
     setBusy(true);
     setError('');
     try {
-      const contractor = role === 'contractor' ? { companyName, trade, regions } : undefined;
+      const contractor = role === 'contractor' ? { companyName, trade, regions, languages } : undefined;
       const session = await signUp(email, password, role, contractor);
       router.replace(homeFor(session.role));
     } catch (failure) {
@@ -105,6 +112,19 @@ export default function RegisterPage() {
                     onChange={() => toggleRegion(region)}
                   />
                   {region}
+                </label>
+              ))}
+            </fieldset>
+            <fieldset>
+              <legend>Languages you work in (optional)</legend>
+              {LANGUAGES.map((code) => (
+                <label className="radio" key={code}>
+                  <input
+                    type="checkbox"
+                    checked={languages.includes(code)}
+                    onChange={() => toggleLanguage(code)}
+                  />
+                  {languageName(code)}
                 </label>
               ))}
             </fieldset>

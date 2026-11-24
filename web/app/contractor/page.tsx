@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { RequireRole } from '@/components/session';
 import { BookingBadge, ErrorNote } from '@/components/status';
 import type { Session } from '@/lib/api';
+import { languageName } from '@/lib/catalog';
 import { errorMessage, formatDateTime } from '@/lib/format';
 import {
   listBookings,
@@ -67,7 +68,11 @@ function Calendar({ session }: { session: Session }) {
       <h1 className="page-title">{profile?.companyName ?? 'Your calendar'}</h1>
       <p className="lead">
         {profile
-          ? `${profile.trade} · ${profile.regions.join(', ')}`
+          ? [
+              profile.trade,
+              profile.regions.join(', '),
+              ...(profile.languages?.length ? [profile.languages.map(languageName).join(', ')] : []),
+            ].join(' · ')
           : 'This account has no company profile. Create a new contractor account to add one.'}
       </p>
       <ErrorNote message={error} />
