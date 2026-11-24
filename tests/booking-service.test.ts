@@ -54,6 +54,7 @@ function fakeStore({
       return { id } as Booking;
     },
   } as unknown as BookingTransaction;
+  const listed: { partyId: string; status: string | null }[] = [];
   const store: BookingStore = {
     async transaction(work) {
       transactions += 1;
@@ -62,8 +63,12 @@ function fakeStore({
     async findBooking() {
       return null;
     },
+    async listBookings(partyId, status) {
+      listed.push({ partyId, status });
+      return [];
+    },
   };
-  return { store, inserted, enqueued, transactions: () => transactions, hash: () => storedHash };
+  return { store, listed, inserted, enqueued, transactions: () => transactions, hash: () => storedHash };
 }
 
 const service = (store: BookingStore) => new BookingService(store, () => NOW);
@@ -157,4 +162,30 @@ describe('settling a booking', () => {
     });
     expect(fake.transactions()).toBe(0);
   });
+});
+
+describe('listing bookings', () => {
+  it('asks only for the caller’s bookings', async () => {
+    const fake = fakeStore();
+    await service(fake.store).list(HOMEOWNER, undefined);
+    expect(fake.listed).toEqual([{ partyId: HOMEOWNER.id, status: null }]);
+  });
+
+  it('passes a valid status filter through', async () => {
+    const fake = fakeStore();
+    await service(fake.store).list(HOMEOWNER, 'pending_confirmation');
+    expect(fake.listed[0]!.status).toBe('pending_confirmation');
+  });
+
+  it.each([['an unknown status', 'pending'], ['a repeated parameter', ['confirmed', 'declined']]])(
+    'refuses %s with 422',
+    async (_, status) => {
+      const fake = fakeStore();
+      await expect(service(fake.store).list(HOMEOWNER, status)).rejects.toMatchObject({
+        status: 422,
+        code: 'validation_error',
+      });
+      expect(fake.listed).toEqual([]);
+    },
+  );
 });

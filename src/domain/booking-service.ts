@@ -88,7 +88,17 @@ export interface BookingStore {
   transaction<T>(work: (tx: BookingTransaction) => Promise<T>): Promise<T>;
   /** Only a booking the party made or that sits on the party's slot. */
   findBooking(bookingId: string, partyId: string): Promise<Booking | null>;
+  /** Every booking the party made or that sits on the party's slots, soonest visit first. */
+  listBookings(partyId: string, status: BookingStatus | null): Promise<Booking[]>;
 }
+
+const BOOKING_STATUSES: readonly BookingStatus[] = [
+  'pending_confirmation',
+  'confirmed',
+  'declined',
+  'expired',
+  'cancelled',
+];
 
 const HOLD_MS = 24 * 60 * 60 * 1000;
 const MAX_NOTE_LENGTH = 500;
@@ -229,6 +239,18 @@ export class BookingService {
       await tx.saveIdempotentResponse(caller.id, key, 201, booking);
       return { booking, replayed: false };
     });
+  }
+
+  /**
+   * A homeowner gets the bookings they made, a contractor the bookings on their slots.
+   * Both come from one rule, scoped to the caller in the query, so there is nothing to
+   * filter afterwards and no way to name someone else.
+   */
+  async list(caller: Caller, status: unknown): Promise<Booking[]> {
+    if (status !== undefined && !BOOKING_STATUSES.includes(status as BookingStatus)) {
+      throw invalidInput(`status must be one of ${BOOKING_STATUSES.join(', ')}`);
+    }
+    return this.store.listBookings(caller.id, (status as BookingStatus | undefined) ?? null);
   }
 
   /** Visible to the homeowner who made it and the contractor who owns the slot. */
