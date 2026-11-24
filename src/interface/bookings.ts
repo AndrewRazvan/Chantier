@@ -26,6 +26,10 @@ export function bookingRoutes(
     res.status(201).location(`/v1/bookings/${booking.id}`).json(booking);
   });
 
+  router.get('/bookings', authenticated, async (req, res) => {
+    res.json({ bookings: await service.list(getCaller(res), req.query.status) });
+  });
+
   router.get('/bookings/:bookingId', authenticated, async (req, res) => {
     res.json(await service.find(getCaller(res), req.params.bookingId));
   });

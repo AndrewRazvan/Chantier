@@ -359,6 +359,52 @@ describe.skipIf(!url)('bookings against Postgres', async () => {
     return { ...s, booking: res.body as { id: string } };
   }
 
+  describe('GET /v1/bookings', () => {
+    const contract = Contract.load('openapi/openapi.yaml');
+    const list = async (token: string, query = '') => {
+      const res = await request(app).get(`/v1/bookings${query}`).set('Authorization', `Bearer ${token}`);
+      expect(contract.check('get', '/v1/bookings', res.status, res.headers['content-type'] ?? '', res.body)).toEqual([]);
+      return res;
+    };
+    const ids = (res: request.Response) => res.body.bookings.map((b: { id: string }) => b.id);
+
+    it('shows the homeowner their bookings and the contractor the ones on their slots', async () => {
+      const { homeowner, contractor, booking } = await booked();
+      expect(ids(await list(homeowner.token))).toEqual([booking.id]);
+      expect(ids(await list(contractor.token))).toEqual([booking.id]);
+    });
+
+    it('shows nothing of anyone else’s', async () => {
+      await booked();
+      const stranger = await newUser('homeowner');
+      const otherContractor = await newContractor();
+      expect(ids(await list(stranger.token))).toEqual([]);
+      expect(ids(await list(otherContractor.token))).toEqual([]);
+    });
+
+    it('filters by status, for a contractor’s waiting requests', async () => {
+      const contractor = await newContractor();
+      const first = await scene();
+      const second = await scene();
+      // Put both bookings on this contractor's slots, sooner visit second.
+      const [later, sooner] = [await newSlot(contractor.contractorId, 72), await newSlot(contractor.contractorId, 48)];
+      const a = (await book(first.homeowner.token, { ...first.body, slotId: later }).expect(201)).body;
+      const b = (await book(second.homeowner.token, { ...second.body, slotId: sooner }).expect(201)).body;
+      await request(app).post(`/v1/bookings/${a.id}/confirm`).set('Authorization', `Bearer ${contractor.token}`).expect(200);
+
+      expect(ids(await list(contractor.token))).toEqual([b.id, a.id]);
+      expect(ids(await list(contractor.token, '?status=pending_confirmation'))).toEqual([b.id]);
+      expect(ids(await list(contractor.token, '?status=confirmed'))).toEqual([a.id]);
+    });
+
+    it('refuses an unknown status and a missing token', async () => {
+      const { homeowner } = await booked();
+      const res = await list(homeowner.token, '?status=pending');
+      expect(res.status).toBe(422);
+      expect((await request(app).get('/v1/bookings')).status).toBe(401);
+    });
+  });
+
   describe('GET /v1/bookings/{id}', () => {
     const read = (token: string, id: string) =>
       request(app).get(`/v1/bookings/${id}`).set('Authorization', `Bearer ${token}`);

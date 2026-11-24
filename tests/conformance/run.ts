@@ -326,6 +326,18 @@ async function bookingFlow() {
     expectStatus(reply, 200);
     expectTrue(reply.body.status === 'confirmed', 'not confirmed');
   });
+  await check('GET /v1/bookings lists it for the homeowner and the contractor', async () => {
+    for (const token of [homeowner.token, contractor.token]) {
+      const reply = await call({ path: '/v1/bookings', token });
+      expectStatus(reply, 200);
+      expectTrue(reply.body.bookings.some((b: { id: string }) => b.id === bookingId), 'booking missing');
+    }
+  });
+  await check('GET /v1/bookings filters by status', async () => {
+    const reply = await call({ path: '/v1/bookings', query: { status: 'pending_confirmation' }, token: contractor.token });
+    expectStatus(reply, 200);
+    expectTrue(reply.body.bookings.every((b: { status: string }) => b.status === 'pending_confirmation'), 'filter ignored');
+  });
 }
 
 // Refusals only; bookingFlow() exercises the successful responses.

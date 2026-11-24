@@ -7,7 +7,7 @@ import { homeFor } from '@/components/session';
 import { ErrorNote } from '@/components/status';
 import { signUp, type Role } from '@/lib/api';
 import { errorMessage } from '@/lib/format';
-import { REGIONS, TRADES } from '@/lib/sample-data';
+import { REGIONS, TRADES } from '@/lib/catalog';
 
 export default function RegisterPage() {
   const router = useRouter();

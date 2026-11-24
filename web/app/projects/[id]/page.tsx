@@ -7,19 +7,15 @@ import { RequireRole } from '@/components/session';
 import { BookingBadge, ErrorNote } from '@/components/status';
 import type { Session } from '@/lib/api';
 import { errorMessage } from '@/lib/format';
-import {
-  getProject,
-  listHomeownerBookings,
-  type BookingDetail,
-  type Project,
-} from '@/lib/sample-data';
+import { getProject, isLive, listBookings, type Booking, type Project } from '@/lib/chantier';
 
-const POLL_MS = 1000;
+// The worker looks for new projects every 5 seconds, and the model takes a few more.
+const POLL_MS = 1500;
 
-function Plan({ session }: { session: Session }) {
+function Plan(_: { session: Session }) {
   const { id } = useParams<{ id: string }>();
   const [project, setProject] = useState<Project | null>(null);
-  const [bookings, setBookings] = useState<BookingDetail[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -28,7 +24,7 @@ function Plan({ session }: { session: Session }) {
 
     async function load() {
       try {
-        const current = await getProject(session.userId, id);
+        const current = await getProject(id);
         if (cancelled) return;
         setProject(current);
         if (current.planStatus === 'pending') {
@@ -40,19 +36,20 @@ function Plan({ session }: { session: Session }) {
     }
 
     load();
-    listHomeownerBookings(session.userId).then(setBookings);
+    listBookings()
+      .then((all) => !cancelled && setBookings(all.filter((b) => b.project.id === id)))
+      .catch((failure: unknown) => !cancelled && setError(errorMessage(failure)));
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [id, session.userId]);
+  }, [id]);
 
   if (error) return <ErrorNote message={error} />;
   if (!project) return null;
 
-  // A declined booking leaves the task open, so only live ones count here.
-  const liveBooking = (taskId: string) =>
-    bookings.find((b) => b.taskId === taskId && b.status !== 'declined');
+  // A declined or expired booking leaves the task open, so only live ones count here.
+  const liveBooking = (taskId: string) => bookings.find((b) => b.task.id === taskId && isLive(b));
 
   return (
     <>
@@ -66,9 +63,23 @@ function Plan({ session }: { session: Session }) {
 
       <section aria-live="polite">
         <h2 style={{ marginBottom: 12 }}>Your plan</h2>
-        {project.planStatus === 'pending' ? (
+        {project.planStatus === 'pending' && (
           <p className="empty">Working out the trades and the order. This takes a moment.</p>
-        ) : (
+        )}
+        {project.planStatus === 'failed' && (
+          <p className="empty">
+            We could not build a plan from this description. Describe the work on the house or
+            yard, then <Link href="/projects">start a new project</Link>.
+          </p>
+        )}
+        {project.planStatus === 'ready' && (
+          <p className="row-meta" style={{ marginBottom: 12 }}>
+            {project.planSource === 'llm'
+              ? 'Planned by AI from your description.'
+              : 'Planned from our standard template for this kind of job.'}
+          </p>
+        )}
+        {project.planStatus === 'ready' && (
           <ol className="rows">
             {project.tasks.map((task, index) => {
               const booking = liveBooking(task.id);

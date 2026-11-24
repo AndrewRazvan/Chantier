@@ -380,6 +380,11 @@ form > .button {
   color: var(--danger);
 }
 
+.badge-expired,
+.badge-cancelled {
+  color: var(--muted);
+}
+
 .empty {
   padding: 24px 0;
   color: var(--muted);
