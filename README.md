@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`), projects (`POST`/`GET /v1/projects`, with a plan written by the worker: from an LLM when `LLM_API_KEY` is set, else from rule-based templates), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings/{id}`, confirm and decline) are built; `POST /v1/projects` and `POST /v1/bookings` are rate limited per user. `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. When a hold runs out unanswered, the worker's sweeper expires the booking, releases the slot and emails the homeowner other open visits. `docker compose up` seeds demo accounts and two weeks of slots. The booking list is contracted but not built yet. The test front end uses real accounts and sample data for the rest. Update this line as the project moves.
+> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`), projects (`POST`/`GET /v1/projects`, with a plan written by the worker: from an LLM when `LLM_API_KEY` is set, else from rule-based templates), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings` and `GET /v1/bookings/{id}`, confirm and decline) are built, so every contracted operation now exists; `POST /v1/projects` and `POST /v1/bookings` are rate limited per user. `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. When a hold runs out unanswered, the worker's sweeper expires the booking, releases the slot and emails the homeowner other open visits. `docker compose up` seeds demo accounts and two weeks of slots. The test front end runs the whole workflow against the API. Update this line as the project moves.
 
 ## Deadlines
 
@@ -51,7 +51,7 @@ npm install
 npm run dev
 ```
 
-Accounts use the real API. Everything else reads from `web/lib/sample-data.ts`, so replace each function there with an API call as its endpoint lands, then remove the footer note in `web/app/layout.tsx`.
+Everything goes through the real API (`web/lib/chantier.ts`), proxied under `/api` so the API needs no CORS. Sign in with a demo account: a homeowner describes a job, sees the plan (and whether the AI or a template wrote it), books a visit per task, and follows it under Bookings; a contractor confirms or declines requests and publishes visit times under Calendar.
 
 To check the running service against the contract, with the API running:
 
@@ -181,7 +181,7 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 - [x] LLM plan worker with template fallback
 - [x] Rate limiting
 - [ ] Migration 005 and the `languages` change
-- [ ] Next.js test front end
+- [x] Next.js test front end
 - [ ] Demo: full workflow, foreign integration succeeding, one failure handled (provider killed mid-demo), forged token rejected, race script
 - [ ] Two or three presentation slides; 5-7 page PDF report; `final` tag
 
