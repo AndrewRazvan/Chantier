@@ -7,9 +7,16 @@ import { RequireRole } from '@/components/session';
 import { ErrorNote } from '@/components/status';
 import type { Session } from '@/lib/api';
 import { errorMessage, formatDate } from '@/lib/format';
-import { REGIONS, createProject, listProjects, type Project } from '@/lib/sample-data';
+import { REGIONS } from '@/lib/catalog';
+import { createProject, listProjects, type PlanStatus, type Project } from '@/lib/chantier';
 
-function Projects({ session }: { session: Session }) {
+const PLAN_LABELS: Record<PlanStatus, string> = {
+  pending: 'Planning…',
+  ready: 'Plan ready',
+  failed: 'No plan',
+};
+
+function Projects(_: { session: Session }) {
   const router = useRouter();
   const [projects, setProjects] = useState<Project[]>([]);
   const [description, setDescription] = useState('');
@@ -19,15 +26,17 @@ function Projects({ session }: { session: Session }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    listProjects(session.userId).then(setProjects);
-  }, [session.userId]);
+    listProjects()
+      .then(setProjects)
+      .catch((failure: unknown) => setError(errorMessage(failure)));
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const project = await createProject(session.userId, { description, region, address });
+      const project = await createProject({ description, region, address });
       router.push(`/projects/${project.id}`);
     } catch (failure) {
       setError(errorMessage(failure));
@@ -101,7 +110,8 @@ function Projects({ session }: { session: Session }) {
                     <Link href={`/projects/${project.id}`}>{project.description}</Link>
                   </div>
                   <div className="row-meta">
-                    {project.region} · {formatDate(project.createdAt)}
+                    {project.region} · {formatDate(project.createdAt)} ·{' '}
+                    {PLAN_LABELS[project.planStatus]}
                   </div>
                 </div>
               </li>
