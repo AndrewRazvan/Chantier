@@ -12,7 +12,7 @@ import type { SlotService } from '../src/domain/slot-service.js';
 import type { Role } from '../src/domain/token-service.js';
 import { createApp } from '../src/interface/app.js';
 import { Contract } from './conformance/contract.js';
-import { createTestTokens } from './support.js';
+import { createTestTokens, noRateLimit } from './support.js';
 
 // Needs a migrated Postgres, like the other integration tests.
 const url = process.env.TEST_DATABASE_URL;
@@ -31,6 +31,7 @@ describe.skipIf(!url)('bookings against Postgres', async () => {
     bookingService: new BookingService(new BookingRepository(db.pool)),
     projectService: {} as ProjectService,
     slotService: {} as SlotService,
+    rateLimiter: noRateLimit,
   });
 
   afterAll(async () => {
