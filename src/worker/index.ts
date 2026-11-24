@@ -1,4 +1,4 @@
-import { loadConfig } from '../config.js';
+import { loadConfig, loadLlmConfig } from '../config.js';
 import { createDatabase } from '../data/db.js';
 import { HoldExpiryRepository } from '../data/hold-expiry-repository.js';
 import { NotificationRepository } from '../data/notification-repository.js';
@@ -7,6 +7,7 @@ import { HoldExpiryService } from '../domain/hold-expiry-service.js';
 import { NotificationService } from '../domain/notification-service.js';
 import { PlanService } from '../domain/plan-service.js';
 import { createLogger } from '../logger.js';
+import { OpenAiCompatiblePlanner } from './llm-planner.js';
 import { MailpitMailer } from './mailpit.js';
 
 const POLL_INTERVAL_MS = 5_000;
@@ -17,7 +18,19 @@ const HOLDS_PER_TICK = 10;
 const config = loadConfig();
 const logger = createLogger(config.logLevel, 'worker');
 const db = createDatabase(config.databaseUrl);
-const plans = new PlanService(new PlanRepository(db.pool));
+const llm = loadLlmConfig();
+// Without a key the worker plans from templates only. The key itself is never logged.
+const plans = new PlanService(
+  new PlanRepository(db.pool),
+  llm ? new OpenAiCompatiblePlanner(llm) : undefined,
+  (outcome) => {
+    if (outcome.llmRejected) {
+      logger.warn(outcome, 'llm plan not used; fell back to the template');
+    } else {
+      logger.info(outcome, 'project planned');
+    }
+  },
+);
 const holds = new HoldExpiryService(new HoldExpiryRepository(db.pool));
 const notifications = new NotificationService(
   new NotificationRepository(db.pool),
@@ -51,7 +64,7 @@ const timer = setInterval(() => {
   });
 }, POLL_INTERVAL_MS);
 
-logger.info('worker started');
+logger.info({ planner: llm ? { baseUrl: llm.baseUrl, model: llm.model } : 'templates only' }, 'worker started');
 
 function shutdown(signal: string): void {
   logger.info({ signal }, 'shutting down');
