@@ -23,7 +23,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {children}
         </main>
         <footer className="site-footer">
-          <p>Test front end. Accounts are real; projects, contractors and bookings are sample data.</p>
+          <p>Test front end for the Chantier API.</p>
         </footer>
       </body>
     </html>

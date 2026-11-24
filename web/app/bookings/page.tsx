@@ -3,22 +3,26 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { RequireRole } from '@/components/session';
-import { BookingBadge } from '@/components/status';
+import { BookingBadge, ErrorNote } from '@/components/status';
 import type { Session } from '@/lib/api';
-import { formatDateTime } from '@/lib/format';
-import { listHomeownerBookings, type BookingDetail } from '@/lib/sample-data';
+import { errorMessage, formatDateTime } from '@/lib/format';
+import { listBookings, type Booking } from '@/lib/chantier';
 
-function Bookings({ session }: { session: Session }) {
-  const [bookings, setBookings] = useState<BookingDetail[]>([]);
+function Bookings(_: { session: Session }) {
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    listHomeownerBookings(session.userId).then(setBookings);
-  }, [session.userId]);
+    listBookings()
+      .then(setBookings)
+      .catch((failure: unknown) => setError(errorMessage(failure)));
+  }, []);
 
   return (
     <>
       <h1 className="page-title">Bookings</h1>
       <p className="lead">Site visits you have requested.</p>
+      <ErrorNote message={error} />
       {bookings.length === 0 ? (
         <p className="empty">
           No bookings yet. <Link href="/projects">Open a project</Link> to find a contractor.

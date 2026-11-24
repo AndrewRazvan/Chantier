@@ -16,14 +16,14 @@ import {
   type Project,
   type Slot,
   type Task,
-} from '@/lib/sample-data';
+} from '@/lib/chantier';
 
 interface Listing {
   contractor: Contractor;
   slots: Slot[];
 }
 
-function FindContractor({ session }: { session: Session }) {
+function FindContractor(_: { session: Session }) {
   const router = useRouter();
   const { id, taskId } = useParams<{ id: string; taskId: string }>();
   const [project, setProject] = useState<Project | null>(null);
@@ -35,7 +35,7 @@ function FindContractor({ session }: { session: Session }) {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const current = await getProject(session.userId, id);
+    const current = await getProject(id);
     const currentTask = current.tasks.find((t) => t.id === taskId);
     if (!currentTask) {
       setError('This task could not be found.');
@@ -51,7 +51,7 @@ function FindContractor({ session }: { session: Session }) {
     setProject(current);
     setTask(currentTask);
     setListings(loaded);
-  }, [id, taskId, session.userId]);
+  }, [id, taskId]);
 
   useEffect(() => {
     load().catch((failure: unknown) => setError(errorMessage(failure)));
@@ -63,7 +63,7 @@ function FindContractor({ session }: { session: Session }) {
     setBusy(true);
     setError('');
     try {
-      await createBooking(session.userId, {
+      await createBooking({
         slotId: selected.id,
         projectId: id,
         taskId,

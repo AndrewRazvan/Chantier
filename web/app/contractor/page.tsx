@@ -6,14 +6,13 @@ import { BookingBadge, ErrorNote } from '@/components/status';
 import type { Session } from '@/lib/api';
 import { errorMessage, formatDateTime } from '@/lib/format';
 import {
-  listContractorBookings,
-  listContractorSlots,
-  listSignedUpContractor,
+  listBookings,
+  listMySlots,
   publishSlot,
   respondToBooking,
-  type BookingDetail,
+  type Booking,
   type Slot,
-} from '@/lib/sample-data';
+} from '@/lib/chantier';
 
 const SLOT_LABELS: Record<Slot['status'], string> = {
   open: 'Open',
@@ -22,32 +21,24 @@ const SLOT_LABELS: Record<Slot['status'], string> = {
 };
 
 function Calendar({ session }: { session: Session }) {
-  const contractorId = session.userId;
   const profile = session.contractor;
-  const [bookings, setBookings] = useState<BookingDetail[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [startsAt, setStartsAt] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    setBookings(await listContractorBookings(contractorId));
-    setSlots(await listContractorSlots(contractorId));
-  }, [contractorId]);
+    const [currentBookings, currentSlots] = await Promise.all([listBookings(), listMySlots()]);
+    setBookings(currentBookings);
+    setSlots(currentSlots);
+  }, []);
 
   useEffect(() => {
-    if (profile) {
-      listSignedUpContractor({
-        id: contractorId,
-        name: profile.companyName,
-        trade: profile.trade,
-        regions: profile.regions,
-      });
-    }
-    void load();
-  }, [load, contractorId, profile]);
+    load().catch((failure: unknown) => setError(errorMessage(failure)));
+  }, [load]);
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<unknown>) {
     setBusy(true);
     setError('');
     try {
@@ -63,7 +54,7 @@ function Calendar({ session }: { session: Session }) {
   function publish(event: FormEvent) {
     event.preventDefault();
     void run(async () => {
-      await publishSlot(contractorId, new Date(startsAt));
+      await publishSlot(new Date(startsAt));
       setStartsAt('');
     });
   }
