@@ -1,14 +1,20 @@
 import { Router } from 'express';
 import type { BookingService } from '../domain/booking-service.js';
+import type { RateLimiter } from '../domain/rate-limiter.js';
 import type { TokenService } from '../domain/token-service.js';
 import { getCaller, requireAuth } from './auth.js';
+import { rateLimit } from './rate-limit.js';
 
 /** Booking routes. Roles, ownership and validation live in the service; this only translates HTTP. */
-export function bookingRoutes(service: BookingService, tokens: TokenService): Router {
+export function bookingRoutes(
+  service: BookingService,
+  tokens: TokenService,
+  limiter: Pick<RateLimiter, 'take'>,
+): Router {
   const router = Router();
   const authenticated = requireAuth(tokens);
 
-  router.post('/bookings', authenticated, async (req, res) => {
+  router.post('/bookings', authenticated, rateLimit(limiter, 'create_booking'), async (req, res) => {
     const { booking, replayed } = await service.create(
       getCaller(res),
       req.get('Idempotency-Key'),

@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`), projects (`POST`/`GET /v1/projects`, with a rule-based plan written by the worker), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings/{id}`, confirm and decline) are built; `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. The hold-expiry sweeper that would release the slot is not built yet. `docker compose up` seeds demo accounts and two weeks of slots. The booking list and the LLM planner are contracted but not built yet. The test front end uses real accounts and sample data for the rest. Update this line as the project moves.
+> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`), projects (`POST`/`GET /v1/projects`, with a rule-based plan written by the worker), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings/{id}`, confirm and decline) are built; `POST /v1/projects` and `POST /v1/bookings` are rate limited per user. `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. When a hold runs out unanswered, the worker's sweeper expires the booking, releases the slot and emails the homeowner other open visits. `docker compose up` seeds demo accounts and two weeks of slots. The booking list and the LLM planner are contracted but not built yet. The test front end uses real accounts and sample data for the rest. Update this line as the project moves.
 
 ## Deadlines
 
@@ -59,7 +59,7 @@ To check the running service against the contract, with the API running:
 npm run conformance
 ```
 
-It calls every built operation, validates each response against `openapi/openapi.yaml`, and lists the operations it does not exercise yet. Add checks to `tests/conformance/run.ts` as endpoints land. Each run registers two throwaway accounts. `npm run lint:openapi` only lints the file; it does not test the service.
+It calls every built operation, validates each response against `openapi/openapi.yaml`, and lists the operations it does not exercise yet. It ends by emptying the homeowner's rate-limit buckets to check the 429. Add checks to `tests/conformance/run.ts` as endpoints land. Each run registers two throwaway accounts. `npm run lint:openapi` only lints the file; it does not test the service.
 
 To run the concurrency demo, with the API running and `.env` in place:
 
@@ -121,7 +121,9 @@ All paths are under `/v1`. Errors use `application/problem+json` with a stable `
 - A hold lasts 24 hours or until the slot starts, whichever is sooner.
 - Why this control: the claim is optimistic in style, a compare-and-set on `status` that needs no version column and no retry loop, because a loser has nothing to retry (the slot is gone, so 409). Postgres's row lock serialises the writers for the length of one statement, and under READ COMMITTED a waiting `UPDATE` re-checks `status = 'open'` against the winner's committed row. A pessimistic `SELECT ... FOR UPDATE` would also be correct but holds the lock across the whole read-check-write span. The race script and `tests/bookings.integration.test.ts` show the naive version double-booking and the claim refusing 49 of 50.
 
-**Foreign integration: contractor notification.** The transaction that claims the slot also inserts an outbox row (`006_notification_outbox`). The worker sends it through Mailpit with the row's `Idempotency-Key` on every attempt, because Mailpit will not dedupe. It retries with exponential backoff and jitter, six attempts in all. A worker claims a due row with `FOR UPDATE SKIP LOCKED` and leases it before the send, so two workers do not deliver the same notice. If delivery ultimately fails, the row is marked `dead` for a person to review and the homeowner is emailed other open visits in the region. The booking stays `pending_confirmation` and the slot stays `held`. The sweeper that cancels the booking and releases the slot on hold expiry is not built yet.
+**Foreign integration: contractor notification.** The transaction that claims the slot also inserts an outbox row (`006_notification_outbox`). The worker sends it through Mailpit with the row's `Idempotency-Key` on every attempt, because Mailpit will not dedupe. It retries with exponential backoff and jitter, six attempts in all. A worker claims a due row with `FOR UPDATE SKIP LOCKED` and leases it before the send, so two workers do not deliver the same notice. If delivery ultimately fails, the row is marked `dead` for a person to review and the homeowner is emailed other open visits in the region. The booking stays `pending_confirmation` and the slot stays `held` until the hold runs out.
+
+**Hold expiry (compensation).** On every tick the worker's sweeper (`src/domain/hold-expiry-service.ts`) takes the oldest pending booking whose `hold_expires_at` has passed and, in one transaction, sets it to `expired`, moves its slot from `held` back to `open`, marks the booking's undelivered notices `dead` for a person (a notice that never arrived before the hold ran out is what the dead letter is for), and queues a `hold_expired` email to the homeowner with other open visits (migration `008_hold_expired_notice`). A crash halfway rolls everything back and the next tick retries. The booking is picked with `FOR UPDATE SKIP LOCKED` and expired only from `pending_confirmation`, so two sweepers never expire the same hold, and a confirm racing the sweeper is settled by the row lock: exactly one wins (`tests/hold-expiry.integration.test.ts` races them). An expired booking leaves the partial unique indexes, so the slot and the task can be booked again.
 
 **Projects and plans.** `POST /v1/projects` stores the project as `pending` and answers 202 without waiting. The worker locks one pending project at a time (`FOR UPDATE SKIP LOCKED`), writes its tasks and moves it to `ready` or `failed` in one transaction, so two workers never plan the same project and a crash leaves it pending. Today the plan comes from keyword templates (`templatePlan` in `src/domain/plan-service.ts`; kitchen, bathroom, yard, move-out, basement, painting). A description that matches none is `failed` rather than given a made-up plan. Projects are read only by their owner: the owner id is in every query, and anyone else's project is a 404.
 
@@ -131,11 +133,11 @@ All paths are under `/v1`. Errors use `application/problem+json` with a stable `
 
 **Auth.** Argon2id passwords, 15-minute RS256 JWTs and refresh tokens. Verify signature, `iss`, `aud` and `exp`; pin the algorithm to RS256; publish public keys with a `kid`. Roles are `homeowner` and `contractor`. A non-owned resource returns 404, not 403. The AI agent only gets the read-only search tool.
 
-**Stability.** Per-user token-bucket rate limiting backed by Postgres on `POST /projects` and `POST /bookings`, returning 429 with `Retry-After`.
+**Stability.** Per-user token buckets backed by Postgres (`rate_limit_buckets`, migration 007) on `POST /projects` and `POST /bookings`, returning `429 rate_limited` with `Retry-After`. Limits come from `RATE_LIMIT_PROJECTS_PER_MINUTE` (default 5) and `RATE_LIMIT_BOOKINGS_PER_MINUTE` (default 10); each is also the burst. The bucket is keyed by the user id from the verified token, and the middleware runs after authentication, so an anonymous request spends nothing. One `INSERT ... ON CONFLICT DO UPDATE ... WHERE tokens >= 1` refills and spends in a single statement, so concurrent requests queue on the row lock and cannot overspend (`tests/rate-limit.integration.test.ts` sends 30 at a burst of 10). Keeping the state in Postgres means every API instance shares the limit and a restart does not reset it.
 
 **Schema.** See the [schema diagram](docs/schema.png) for the tables, their relationships and the rules the database enforces.
 
-**Migrations.** `001_initial_schema`, `002_contractors`, `003_projects_slots_bookings`, `004_idempotency_keys`, `005_contractor_languages` (not written yet), `006_notification_outbox`, then new numbered migrations for anything else, such as rate-limit state. `006` sorts after `005`, so land `005` before applying `006` on a shared database.
+**Migrations.** `001_initial_schema`, `002_contractors`, `003_projects_slots_bookings`, `004_idempotency_keys`, `005_contractor_languages` (not written yet), `006_notification_outbox`, `007_rate_limit_buckets`, `008_hold_expired_notice`, then new numbered migrations for anything else. Apply them in order: node-pg-migrate refuses a database that ran `006` or later before `005`, so land `005` before applying them on a shared database.
 
 ## Open fixes to the proposal
 
@@ -158,9 +160,9 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 - [x] A naive read-then-write version that reproduces the double-booking, shown next to the fix: `npm run race`
 - [x] Written justification of optimistic vs. pessimistic control, under Core design
 - [x] Per-user authorization owned by the service layer, which passes the caller into scoped repository queries (projects, slots and bookings)
-- [ ] Liveness and readiness checks; structured logs with a correlation ID
+- [x] Liveness and readiness checks; structured logs with a correlation ID
 - [x] Idempotency key on the foreign call (Mailpit will not dedupe)
-- [ ] One error handler: never crash, never leak a stack trace, including on malformed JSON
+- [x] One error handler: never crash, never leak a stack trace, including on malformed JSON
 
 **Open question:** hold-then-confirm or final on creation. The current plan keeps the hold unless the committee said otherwise.
 
@@ -169,15 +171,15 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 **Before the Nov 12 milestone**
 - [x] Finalize the OpenAPI contract
 - [x] Repo scaffold, Docker Compose, migrations, seed data, health checks, logging
-- [ ] Auth: RS256 tokens, roles, error model
+- [x] Auth: RS256 tokens, roles, error model
 - [x] Projects, contractors, slots, conformance check
 - [x] `POST /bookings`, confirm/decline, idempotency, race script, IDOR tests
 
 **Before the Dec 3 freeze**
 - [x] Outbox and notification worker: retries, dead letter, homeowner alternatives
-- [ ] Hold-expiry compensation (cancel the booking and release the slot)
+- [x] Hold-expiry compensation (expire the booking, release the slot, notify the homeowner)
 - [ ] LLM plan worker with template fallback
-- [ ] Rate limiting
+- [x] Rate limiting
 - [ ] Migration 005 and the `languages` change
 - [ ] Next.js test front end
 - [ ] Demo: full workflow, foreign integration succeeding, one failure handled (provider killed mid-demo), forged token rejected, race script

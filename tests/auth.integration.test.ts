@@ -10,7 +10,7 @@ import type { ContractorService } from '../src/domain/contractor-service.js';
 import type { ProjectService } from '../src/domain/project-service.js';
 import type { SlotService } from '../src/domain/slot-service.js';
 import { createApp } from '../src/interface/app.js';
-import { createTestTokens } from './support.js';
+import { createTestTokens, noRateLimit } from './support.js';
 
 // Needs a migrated Postgres. Example:
 // TEST_DATABASE_URL=postgres://chantier:change-me-locally@localhost:5433/chantier npm test
@@ -30,6 +30,7 @@ describe.skipIf(!url)('auth against Postgres', async () => {
     bookingService: {} as BookingService,
     projectService: {} as ProjectService,
     slotService: {} as SlotService,
+    rateLimiter: noRateLimit,
   });
 
   afterAll(async () => {

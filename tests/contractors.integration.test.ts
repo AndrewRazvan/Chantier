@@ -10,7 +10,7 @@ import { ContractorService, type Contractor } from '../src/domain/contractor-ser
 import type { ProjectService } from '../src/domain/project-service.js';
 import type { SlotService } from '../src/domain/slot-service.js';
 import { createApp } from '../src/interface/app.js';
-import { createTestTokens } from './support.js';
+import { createTestTokens, noRateLimit } from './support.js';
 
 // Needs a migrated Postgres, like the other integration tests.
 const url = process.env.TEST_DATABASE_URL;
@@ -27,6 +27,7 @@ describe.skipIf(!url)('GET /v1/contractors against Postgres', async () => {
     bookingService: {} as BookingService,
     projectService: {} as ProjectService,
     slotService: {} as SlotService,
+    rateLimiter: noRateLimit,
   });
 
   // A tag in every company name keeps this run's rows apart from seed data.

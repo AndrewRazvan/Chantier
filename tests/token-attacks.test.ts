@@ -13,7 +13,7 @@ import { createApp } from '../src/interface/app.js';
 import { requireAuth, requireRole } from '../src/interface/auth.js';
 import { errorHandler } from '../src/interface/errors.js';
 import express from 'express';
-import { AUDIENCE, ISSUER, createTestTokens, generateKeys, testKeys } from './support.js';
+import { AUDIENCE, ISSUER, createTestTokens, generateKeys, testKeys, noRateLimit } from './support.js';
 
 const logger = pino({ level: 'silent' });
 const tokens = await createTestTokens();
@@ -26,6 +26,7 @@ const app = createApp({
   bookingService: {} as BookingService,
   projectService: {} as ProjectService,
   slotService: {} as SlotService,
+  rateLimiter: noRateLimit,
 });
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';

@@ -1,5 +1,5 @@
 /** A message the worker owes someone about a booking. */
-export type NoticeKind = 'slot_held' | 'hold_undeliverable';
+export type NoticeKind = 'slot_held' | 'hold_undeliverable' | 'hold_expired';
 
 /** Six tries, then the row is dead and a person has to look at it. */
 export const MAX_DELIVERY_ATTEMPTS = 6;
@@ -101,7 +101,10 @@ function when(date: Date): string {
   return WHEN.format(date);
 }
 
-/** The words a person reads. Neither message says the visit was cancelled: the slot stays held. */
+/**
+ * The words a person reads. Only `hold_expired` says the request is over: the other two are
+ * sent while the slot is still held.
+ */
 export function renderMessage(content: NoticeContent): OutboundMessage {
   const place = `${content.address}, ${content.region}`;
   if (content.kind === 'slot_held') {
@@ -122,6 +125,21 @@ export function renderMessage(content: NoticeContent): OutboundMessage {
     content.alternatives.length > 0
       ? content.alternatives.map((visit) => `- ${visit.companyName}, ${when(visit.startsAt)}`).join('\n')
       : 'No other open visits in this region right now.';
+
+  if (content.kind === 'hold_expired') {
+    return {
+      to: content.recipientEmail,
+      idempotencyKey: content.idempotencyKey,
+      subject: 'Your site visit request expired',
+      text: [
+        `${content.contractorName} did not confirm your visit for ${content.taskTitle} by ${when(content.holdExpiresAt)}, so the request has expired.`,
+        place,
+        'You can book another visit for this task.',
+        `Other open ${content.trade} visits in ${content.region}:`,
+        alternatives,
+      ].join('\n'),
+    };
+  }
 
   return {
     to: content.recipientEmail,

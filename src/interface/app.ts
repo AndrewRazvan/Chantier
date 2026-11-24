@@ -7,6 +7,7 @@ import type { AuthService } from '../domain/auth-service.js';
 import type { BookingService } from '../domain/booking-service.js';
 import type { ContractorService } from '../domain/contractor-service.js';
 import type { ProjectService } from '../domain/project-service.js';
+import type { RateLimiter } from '../domain/rate-limiter.js';
 import type { SlotService } from '../domain/slot-service.js';
 import type { TokenService } from '../domain/token-service.js';
 import type { Logger } from '../logger.js';
@@ -28,6 +29,7 @@ export interface AppDependencies {
   bookingService: BookingService;
   projectService: ProjectService;
   slotService: SlotService;
+  rateLimiter: Pick<RateLimiter, 'take'>;
 }
 
 export function createApp({
@@ -39,6 +41,7 @@ export function createApp({
   bookingService,
   projectService,
   slotService,
+  rateLimiter,
 }: AppDependencies): Express {
   const contract = parse(readFileSync('openapi/openapi.yaml', 'utf8')) as object;
 
@@ -59,8 +62,8 @@ export function createApp({
 
   app.use('/v1', authRoutes(authService, tokens));
   app.use('/v1', contractorRoutes(contractorService));
-  app.use('/v1', bookingRoutes(bookingService, tokens));
-  app.use('/v1', projectRoutes(projectService, tokens));
+  app.use('/v1', bookingRoutes(bookingService, tokens, rateLimiter));
+  app.use('/v1', projectRoutes(projectService, tokens, rateLimiter));
   app.use('/v1', slotRoutes(slotService, tokens));
   // Feature routers mount here, under /v1.
 

@@ -8,7 +8,7 @@ import type { ProjectService } from '../src/domain/project-service.js';
 import type { SlotService } from '../src/domain/slot-service.js';
 import { createApp } from '../src/interface/app.js';
 import { errorHandler } from '../src/interface/errors.js';
-import { createTestTokens } from './support.js';
+import { createTestTokens, noRateLimit } from './support.js';
 
 const logger = pino({ level: 'silent' });
 const healthyDb = { ping: async () => undefined };
@@ -19,6 +19,7 @@ const auth = {
   bookingService: {} as BookingService,
   projectService: {} as ProjectService,
   slotService: {} as SlotService,
+  rateLimiter: noRateLimit,
 };
 const app = createApp({ db: healthyDb, logger, ...auth });
 

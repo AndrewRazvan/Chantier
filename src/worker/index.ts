@@ -1,7 +1,9 @@
 import { loadConfig } from '../config.js';
 import { createDatabase } from '../data/db.js';
+import { HoldExpiryRepository } from '../data/hold-expiry-repository.js';
 import { NotificationRepository } from '../data/notification-repository.js';
 import { PlanRepository } from '../data/plan-repository.js';
+import { HoldExpiryService } from '../domain/hold-expiry-service.js';
 import { NotificationService } from '../domain/notification-service.js';
 import { PlanService } from '../domain/plan-service.js';
 import { createLogger } from '../logger.js';
@@ -10,21 +12,28 @@ import { MailpitMailer } from './mailpit.js';
 const POLL_INTERVAL_MS = 5_000;
 const PLANS_PER_TICK = 10;
 const NOTICES_PER_TICK = 10;
+const HOLDS_PER_TICK = 10;
 
 const config = loadConfig();
 const logger = createLogger(config.logLevel, 'worker');
 const db = createDatabase(config.databaseUrl);
 const plans = new PlanService(new PlanRepository(db.pool));
+const holds = new HoldExpiryService(new HoldExpiryRepository(db.pool));
 const notifications = new NotificationService(
   new NotificationRepository(db.pool),
   new MailpitMailer(config.mailpitUrl),
 );
 
-// The hold-expiry sweeper plugs in here too. A failed notice does not release its slot.
+// A failed notice does not release its slot; the hold expiring does. Holds are swept
+// before notices go out, so the homeowner's expiry notice can leave on the same tick.
 async function tick(): Promise<void> {
   const planned = await plans.planPending(PLANS_PER_TICK);
   if (planned > 0) {
     logger.info({ planned }, 'plans generated');
+  }
+  const expired = await holds.expireDue(HOLDS_PER_TICK);
+  if (expired > 0) {
+    logger.info({ expired }, 'expired holds released');
   }
   const notices = await notifications.dispatchDue(NOTICES_PER_TICK);
   if (notices.sent > 0 || notices.retried > 0 || notices.dead > 0) {

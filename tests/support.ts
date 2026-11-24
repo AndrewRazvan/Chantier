@@ -16,3 +16,6 @@ export const testKeys = generateKeys();
 
 export const createTestTokens = () =>
   TokenService.create({ privateKeyPem: testKeys.privateKey, issuer: ISSUER, audience: AUDIENCE });
+
+/** For tests about something else: every request is allowed. */
+export const noRateLimit = { take: async () => ({ allowed: true as const }) };
