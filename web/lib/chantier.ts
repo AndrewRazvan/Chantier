@@ -29,6 +29,8 @@ export interface Contractor {
   name: string;
   trade: string;
   regions: string[];
+  /** Added in API 0.3.0, so optional. Empty when the contractor has not said. */
+  languages?: string[];
 }
 
 export interface Slot {
@@ -80,8 +82,9 @@ export function getProject(id: string) {
 
 // Contractors and slots
 
-export async function searchContractors(trade: string, region: string): Promise<Contractor[]> {
-  const query = new URLSearchParams({ trade, region });
+/** `language` is an ISO 639-1 code, or empty for any language. */
+export async function searchContractors(trade: string, region: string, language = ''): Promise<Contractor[]> {
+  const query = new URLSearchParams({ trade, region, ...(language ? { language } : {}) });
   return (await authedFetch<{ contractors: Contractor[] }>(`/v1/contractors?${query}`)).contractors;
 }
 

@@ -14,3 +14,11 @@ export const TRADES = [
   'painting',
   'cleaning',
 ];
+
+/** Languages offered in the forms, as ISO 639-1 codes. The API accepts any two-letter code. */
+export const LANGUAGES = ['fr', 'en', 'es', 'ar', 'zh', 'pt', 'it'];
+
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
+
+/** `fr` becomes `French`; an unknown code is shown as is. */
+export const languageName = (code: string) => languageNames.of(code) ?? code;

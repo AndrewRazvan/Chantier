@@ -13,6 +13,8 @@ export interface ContractorProfile {
   companyName: string;
   trade: string;
   regions: string[];
+  /** Added in API 0.3.0, so optional. */
+  languages?: string[];
 }
 
 export class ApiError extends Error {
