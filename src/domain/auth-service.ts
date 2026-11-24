@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import argon2 from 'argon2';
-import { REGIONS, TRADES } from './catalog.js';
+import { LANGUAGE_CODE, MAX_LANGUAGES, REGIONS, TRADES } from './catalog.js';
 import { ProblemError } from './errors.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -24,6 +24,8 @@ export interface ContractorProfile {
   companyName: string;
   trade: string;
   regions: string[];
+  /** ISO 639-1 codes. Optional on registration since 0.3.0; empty when not stated. */
+  languages: string[];
 }
 
 export interface AuthStore {
@@ -74,7 +76,7 @@ function readCredentials(body: unknown): { email: string; password: string } {
 }
 
 function readContractorProfile(value: unknown): ContractorProfile {
-  const { companyName, trade, regions } = (value ?? {}) as Record<string, unknown>;
+  const { companyName, trade, regions, languages } = (value ?? {}) as Record<string, unknown>;
   const name = typeof companyName === 'string' ? companyName.trim() : '';
   if (name.length < 2 || name.length > 120) {
     throw invalidInput('contractor.companyName must be 2 to 120 characters');
@@ -89,7 +91,23 @@ function readContractorProfile(value: unknown): ContractorProfile {
   ) {
     throw invalidInput(`contractor.regions must list at least one of: ${REGIONS.join(', ')}`);
   }
-  return { companyName: name, trade, regions: [...new Set<string>(regions)] };
+  // Optional, so a 0.2.0 client that never sends it still registers.
+  if (
+    languages !== undefined &&
+    (!Array.isArray(languages) ||
+      languages.length > MAX_LANGUAGES ||
+      !languages.every((code) => typeof code === 'string' && LANGUAGE_CODE.test(code)))
+  ) {
+    throw invalidInput(
+      `contractor.languages must list at most ${MAX_LANGUAGES} two-letter ISO 639-1 codes, such as fr`,
+    );
+  }
+  return {
+    companyName: name,
+    trade,
+    regions: [...new Set<string>(regions)],
+    languages: [...new Set<string>((languages as string[] | undefined) ?? [])],
+  };
 }
 
 export class AuthService {
