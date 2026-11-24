@@ -8,7 +8,7 @@ import { ProjectRepository } from '../src/data/project-repository.js';
 import type { AuthService } from '../src/domain/auth-service.js';
 import type { BookingService } from '../src/domain/booking-service.js';
 import type { ContractorService } from '../src/domain/contractor-service.js';
-import { PlanService } from '../src/domain/plan-service.js';
+import { PLAN_LEASE_MS, PlanService, type PlanGenerator } from '../src/domain/plan-service.js';
 import { ProjectService } from '../src/domain/project-service.js';
 import type { SlotService } from '../src/domain/slot-service.js';
 import type { Role } from '../src/domain/token-service.js';
@@ -168,5 +168,85 @@ describe.skipIf(!url)('projects against Postgres', async () => {
     expect(res.status).toBe(422);
     expect(res.body.code).toBe('validation_error');
     expect((await call('get', '/v1/projects', '/v1/projects', owner.token)).body.projects).toEqual([]);
+  });
+
+  describe('with an LLM planner', () => {
+    const fence = { ...BODY, description: 'Build a cedar fence around the backyard' };
+    const llmTasks = [
+      { title: 'Fence posts', trade: 'landscaping' },
+      { title: 'Stain the fence', trade: 'painting' },
+    ];
+
+    /** A generator whose answer the test releases, to hold a worker mid-call. */
+    function heldGenerator() {
+      let release!: (value: unknown) => void;
+      const answer = new Promise((resolve) => (release = resolve));
+      let calls = 0;
+      const generator: PlanGenerator = {
+        generate: async () => {
+          calls += 1;
+          return answer;
+        },
+      };
+      return { generator, release, calls: () => calls };
+    }
+
+    it('saves the model’s plan with planSource llm, for a job no template knows', async () => {
+      const owner = await newUser('homeowner');
+      const { body: project } = await create(owner.token, fence);
+      const llmPlanner = new PlanService(new PlanRepository(db.pool), {
+        generate: async () => ({ tasks: llmTasks }),
+      });
+
+      expect(await llmPlanner.planPending(1, project.id)).toBe(1);
+      const res = await get(owner.token, project.id);
+      expect(res.body).toMatchObject({ planStatus: 'ready', planSource: 'llm' });
+      expect(res.body.tasks.map((t: { title: string; trade: string }) => [t.title, t.trade])).toEqual([
+        ['Fence posts', 'landscaping'],
+        ['Stain the fence', 'painting'],
+      ]);
+    });
+
+    it('does not hand a project to a second worker while the first waits on the model', async () => {
+      const owner = await newUser('homeowner');
+      const { body: project } = await create(owner.token, fence);
+      const held = heldGenerator();
+      const first = new PlanService(new PlanRepository(db.pool), held.generator).planPending(1, project.id);
+      while (held.calls() === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+
+      // The first worker is mid-call with no transaction open; the lease keeps others off.
+      expect(await planner.planPending(1, project.id)).toBe(0);
+      held.release({ tasks: llmTasks });
+      expect(await first).toBe(1);
+      expect((await get(owner.token, project.id)).body).toMatchObject({ planStatus: 'ready', planSource: 'llm' });
+    });
+
+    it('plans a project again once a crashed worker’s lease runs out', async () => {
+      const owner = await newUser('homeowner');
+      const { body: project } = await create(owner.token);
+      const repository = new PlanRepository(db.pool);
+      const now = new Date();
+      // A worker claims it and dies without saving.
+      expect(await repository.claimNextPending(now, new Date(now.getTime() + PLAN_LEASE_MS), project.id)).not.toBeNull();
+      expect(await planner.planPending(1, project.id)).toBe(0);
+
+      const later = new Date(now.getTime() + PLAN_LEASE_MS + 1000);
+      const rescuer = new PlanService(repository, undefined, undefined, () => later);
+      expect(await rescuer.planPending(1, project.id)).toBe(1);
+      expect((await get(owner.token, project.id)).body).toMatchObject({ planStatus: 'ready' });
+    });
+
+    it('writes the tasks once when two workers save the same project', async () => {
+      const owner = await newUser('homeowner');
+      const { body: project } = await create(owner.token);
+      const repository = new PlanRepository(db.pool);
+      const plan = { status: 'ready' as const, source: 'llm' as const, tasks: llmTasks };
+
+      const saves = await Promise.all([repository.savePlan(project.id, plan), repository.savePlan(project.id, plan)]);
+      expect(saves.filter(Boolean)).toHaveLength(1);
+      expect((await get(owner.token, project.id)).body.tasks).toHaveLength(2);
+    });
   });
 });
