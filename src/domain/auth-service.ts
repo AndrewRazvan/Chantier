@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import argon2 from 'argon2';
 import { LANGUAGE_CODE, MAX_LANGUAGES, REGIONS, TRADES } from './catalog.js';
+import { concurrencyLimit } from './concurrency-limit.js';
 import { ProblemError } from './errors.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -110,9 +111,20 @@ function readContractorProfile(value: unknown): ContractorProfile {
   };
 }
 
+/**
+ * Argon2 runs on libuv's thread pool (UV_THREADPOOL_SIZE, 4 by default), and so does part
+ * of opening a database connection: the DNS lookup and pg's SCRAM-SHA-256 handshake, which
+ * uses WebCrypto. A burst of sign-ups used to fill the pool with hashes of about 80 ms each,
+ * so a new connection's small jobs queued behind all of them, took longer than the pool's
+ * 2 s connection timeout and failed with a 500 (7 of 150 simultaneous sign-ups did).
+ * Running at most one fewer hash than there are threads keeps a thread free for that work;
+ * extra hashes wait here instead. Hashing is CPU bound, so throughput is unchanged.
+ */
+const hashing = concurrencyLimit(Math.max(1, (Number(process.env.UV_THREADPOOL_SIZE) || 4) - 1));
+
 export class AuthService {
   // Compared against when the email is unknown, so both login failures take similar time.
-  private readonly decoyHash = argon2.hash(randomUUID(), { type: argon2.argon2id });
+  private readonly decoyHash = hashing(() => argon2.hash(randomUUID(), { type: argon2.argon2id }));
 
   constructor(
     private readonly store: AuthStore,
@@ -131,7 +143,7 @@ export class AuthService {
 
     const profile = role === 'contractor' ? readContractorProfile(contractor) : null;
 
-    const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+    const passwordHash = await hashing(() => argon2.hash(password, { type: argon2.argon2id }));
     const user = await this.store.createUser(email, passwordHash, role as Role, profile);
     if (!user) {
       throw new ProblemError(409, 'email_taken', 'This email is already registered');
@@ -143,7 +155,7 @@ export class AuthService {
     const { email, password } = readCredentials(body);
     const user = await this.store.findUserByEmail(email);
     const hash = user?.passwordHash ?? (await this.decoyHash);
-    const matches = await argon2.verify(hash, password);
+    const matches = await hashing(() => argon2.verify(hash, password));
     if (!user || !matches) {
       throw invalidCredentials();
     }
