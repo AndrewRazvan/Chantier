@@ -27,6 +27,27 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
   };
 }
 
+export interface RateLimitConfig {
+  projectsPerMinute: number;
+  bookingsPerMinute: number;
+}
+
+function perMinute(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const value = Number(env[name] ?? fallback);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`${name} must be a positive whole number`);
+  }
+  return value;
+}
+
+/** Each limit is also the burst: a caller can spend a whole minute's worth at once. */
+export function loadRateLimitConfig(env: NodeJS.ProcessEnv = process.env): RateLimitConfig {
+  return {
+    projectsPerMinute: perMinute(env, 'RATE_LIMIT_PROJECTS_PER_MINUTE', 5),
+    bookingsPerMinute: perMinute(env, 'RATE_LIMIT_BOOKINGS_PER_MINUTE', 10),
+  };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) {
