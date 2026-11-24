@@ -48,6 +48,37 @@ export function loadRateLimitConfig(env: NodeJS.ProcessEnv = process.env): RateL
   };
 }
 
+export interface LlmConfig {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  timeoutMs: number;
+}
+
+/**
+ * Null when no key is set: the worker then plans from templates only. A key without a
+ * model is an error rather than a silent template-only run.
+ */
+export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig | null {
+  const apiKey = env.LLM_API_KEY?.trim();
+  if (!apiKey) {
+    return null;
+  }
+  const model = env.LLM_MODEL?.trim();
+  if (!model) {
+    throw new Error('LLM_MODEL is required when LLM_API_KEY is set');
+  }
+  const baseUrl = env.LLM_BASE_URL?.trim() || 'https://api.groq.com/openai/v1';
+  if (!URL.canParse(baseUrl)) {
+    throw new Error('LLM_BASE_URL must be a URL');
+  }
+  const timeoutMs = Number(env.LLM_TIMEOUT_MS ?? 10_000);
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 60_000) {
+    throw new Error('LLM_TIMEOUT_MS must be a whole number of milliseconds from 1000 to 60000');
+  }
+  return { baseUrl, model, apiKey, timeoutMs };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const databaseUrl = env.DATABASE_URL;
   if (!databaseUrl) {
