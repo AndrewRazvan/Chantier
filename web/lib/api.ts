@@ -54,6 +54,8 @@ async function send<T>(path: string, init: RequestInit, token?: string): Promise
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      // Kept, so a caller can add Idempotency-Key.
+      ...(init.headers as Record<string, string> | undefined),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   });
