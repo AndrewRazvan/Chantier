@@ -1,10 +1,15 @@
 import { LANGUAGE_CODE, REGIONS, TRADES } from './catalog.js';
+import { readProfileChanges, type ContractorProfile, type ProfileChanges } from './contractor-profile.js';
 import { ProblemError } from './errors.js';
+import type { Caller } from './token-service.js';
 
 export interface Contractor {
   id: string;
   name: string;
+  /** The main trade. */
   trade: string;
+  /** Every trade the contractor offers, main trade first. Since 0.4.0. */
+  trades: string[];
   regions: string[];
   /** ISO 639-1 codes. Empty when the contractor has not said. */
   languages: string[];
@@ -20,6 +25,11 @@ export interface ContractorQuery {
 
 export interface ContractorStore {
   search(query: ContractorQuery): Promise<Contractor[]>;
+  /**
+   * Applies the changes to the profile of the contractor with this user id, in one
+   * statement, and returns the result. Null when the user has no contractor profile.
+   */
+  updateProfile(userId: string, changes: ProfileChanges): Promise<ContractorProfile | null>;
 }
 
 const DEFAULT_LIMIT = 50;
@@ -73,5 +83,21 @@ export class ContractorService {
       language: readLanguage(language),
       limit: readLimit(limit),
     });
+  }
+
+  /**
+   * A contractor changes their own trades, regions or languages. There is no contractor id
+   * in the request: the profile is the caller's, found from the verified token, so nobody
+   * can change someone else's.
+   */
+  async updateProfile(caller: Caller, body: unknown): Promise<ContractorProfile> {
+    if (caller.role !== 'contractor') {
+      throw new ProblemError(403, 'forbidden', 'This role cannot perform this operation');
+    }
+    const profile = await this.store.updateProfile(caller.id, readProfileChanges(body));
+    if (!profile) {
+      throw new ProblemError(404, 'not_found', 'Resource not found');
+    }
+    return profile;
   }
 }
