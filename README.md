@@ -51,7 +51,7 @@ npm install
 npm run dev
 ```
 
-Everything goes through the real API (`web/lib/chantier.ts`), proxied under `/api` so the API needs no CORS. Sign in with a demo account: a homeowner describes a job, sees the plan (and whether the AI or a template wrote it), books a visit per task, and follows it under Bookings; a contractor confirms or declines requests and publishes visit times under Calendar.
+Everything goes through the real API (`web/lib/chantier.ts`), proxied under `/api` so the API needs no CORS. Sign in with a demo account: a homeowner describes a job, sees the plan (and whether the AI or a template wrote it), books a visit per task, and follows it under Bookings; a contractor confirms or declines requests and manages a week calendar under Calendar: their visits by status, a click on a free half-hour to publish a one-hour visit (once or weekly), and full keyboard use (arrow keys, Enter).
 
 To check the running service against the contract, with the API running:
 
