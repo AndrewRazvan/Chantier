@@ -478,6 +478,22 @@ form > .button {
   color: #d9dde2;
 }
 
+.booking-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.booking-group .rows {
+  margin-top: 12px;
+}
+
+.success-note p + p {
+  margin-top: 6px;
+}
+
 .booking-form {
   margin-top: 20px;
   padding-top: 20px;
