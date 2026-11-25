@@ -7,6 +7,8 @@ export interface DemoContractor {
   trade: string;
   regions: string[];
   languages: string[];
+  /** Trades offered besides the main one. */
+  otherTrades: string[];
 }
 
 export interface DemoData {
@@ -59,13 +61,23 @@ export async function seedDemoData(pool: pg.Pool, data: DemoData): Promise<SeedS
     for (const contractor of data.contractors) {
       const userId = await upsertUser(contractor.email, 'contractor');
       await client.query(
-        // A database seeded before migration 010 has these contractors with no languages:
-        // fill those in, but never overwrite a list someone has set.
-        `INSERT INTO contractors (user_id, company_name, trade, regions, languages)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (user_id) DO UPDATE SET languages = EXCLUDED.languages
-           WHERE contractors.languages = '{}'`,
-        [userId, contractor.companyName, contractor.trade, contractor.regions, contractor.languages],
+        // A database seeded before migrations 010 and 011 has these contractors with no
+        // languages or other trades: fill those in, but never overwrite a list someone set.
+        `INSERT INTO contractors (user_id, company_name, trade, regions, languages, other_trades)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (user_id) DO UPDATE SET
+           languages = CASE WHEN contractors.languages = '{}' THEN EXCLUDED.languages
+                            ELSE contractors.languages END,
+           other_trades = CASE WHEN contractors.other_trades = '{}' THEN EXCLUDED.other_trades
+                               ELSE contractors.other_trades END`,
+        [
+          userId,
+          contractor.companyName,
+          contractor.trade,
+          contractor.regions,
+          contractor.languages,
+          contractor.otherTrades,
+        ],
       );
     }
 

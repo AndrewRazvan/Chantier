@@ -22,30 +22,33 @@ const contractor = (
   trade: string,
   regions: string[],
   languages: string[],
+  otherTrades: string[] = [],
 ): DemoContractor => ({
   email: `${slug}@${DOMAIN}`,
   companyName,
   trade,
   regions,
   languages,
+  otherTrades,
 });
 
 // Fictional companies, at least one per trade, spread over the four regions. Every one
 // works in French; some in English and other languages too, for the language filter.
+// A few also offer a second trade, for multi-trade search and booking.
 const CONTRACTORS = [
-  contractor('demolition', 'Démolition Rapide', 'demolition', ['Montréal', 'Laval'], ['fr']),
+  contractor('demolition', 'Démolition Rapide', 'demolition', ['Montréal', 'Laval'], ['fr'], ['junk removal']),
   contractor('plumbing', 'Plomberie Tremblay', 'plumbing', ['Montréal', 'Laval', 'Longueuil'], ['fr', 'en']),
   contractor('plumbing-south', 'Plomberie Rive-Sud', 'plumbing', ['Longueuil'], ['fr']),
   contractor('electrical', 'Électricité Duval', 'electrical', ['Montréal', 'Laval'], ['fr', 'en']),
   contractor('electrical-quebec', 'Électro Capitale', 'electrical', ['Québec'], ['fr']),
-  contractor('drywall', 'Gypse Pro', 'drywall', ['Montréal', 'Laval', 'Longueuil'], ['fr', 'en', 'pt']),
+  contractor('drywall', 'Gypse Pro', 'drywall', ['Montréal', 'Laval', 'Longueuil'], ['fr', 'en', 'pt'], ['painting']),
   contractor('finishing', 'Finition Gagnon', 'finishing', ['Montréal', 'Laval'], ['fr']),
   contractor('grading', 'Terrassement Côté', 'grading', ['Laval', 'Québec'], ['fr']),
   contractor('patio', 'Pavé Uni Bouchard', 'patio', ['Montréal', 'Laval'], ['fr', 'en', 'it']),
-  contractor('landscaping', 'Paysagement Vert', 'landscaping', ['Montréal', 'Laval', 'Québec'], ['fr', 'en', 'es']),
+  contractor('landscaping', 'Paysagement Vert', 'landscaping', ['Montréal', 'Laval', 'Québec'], ['fr', 'en', 'es'], ['grading']),
   contractor('junk', 'Débarras Express', 'junk removal', ['Montréal', 'Laval', 'Longueuil', 'Québec'], ['fr', 'en']),
-  contractor('painting', 'Peinture Lavoie', 'painting', ['Montréal', 'Laval'], ['fr', 'en']),
-  contractor('cleaning', 'Nettoyage Éclat', 'cleaning', ['Montréal', 'Laval', 'Longueuil', 'Québec'], ['fr', 'en', 'es', 'ar']),
+  contractor('painting', 'Peinture Lavoie', 'painting', ['Montréal', 'Laval'], ['fr', 'en'], ['finishing']),
+  contractor('cleaning', 'Nettoyage Éclat', 'cleaning', ['Montréal', 'Laval', 'Longueuil', 'Québec'], ['fr', 'en', 'es', 'ar'], ['junk removal']),
 ];
 
 const description = 'Redo my kitchen and move the sink to the island';
