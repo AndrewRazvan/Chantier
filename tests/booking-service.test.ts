@@ -22,7 +22,7 @@ const BODY = {
 function fakeStore({
   stored = null as { requestHash: string; body: unknown } | null,
   startsAt = new Date('2026-11-20T15:00:00Z'),
-  trade = 'electrical',
+  trades = ['electrical'],
 } = {}) {
   const inserted: NewBooking[] = [];
   const enqueued: string[] = [];
@@ -38,7 +38,7 @@ function fakeStore({
       return { task: { trade: 'electrical' } };
     },
     async findSlot() {
-      return { startsAt, trade };
+      return { startsAt, trades };
     },
     async holdSlot() {
       return true;
@@ -135,10 +135,16 @@ describe('creating a booking', () => {
   });
 
   it('refuses a contractor of another trade', async () => {
-    const fake = fakeStore({ trade: 'plumbing' });
+    const fake = fakeStore({ trades: ['plumbing'] });
     await expect(service(fake.store).create(HOMEOWNER, KEY, BODY)).rejects.toMatchObject({
       status: 422,
     });
+  });
+
+  it('accepts a contractor who offers the task’s trade besides their main one (0.4.0)', async () => {
+    const fake = fakeStore({ trades: ['plumbing', 'electrical'] });
+    await service(fake.store).create(HOMEOWNER, KEY, BODY);
+    expect(fake.inserted).toHaveLength(1);
   });
 
   it.each([

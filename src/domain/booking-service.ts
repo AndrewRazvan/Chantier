@@ -38,7 +38,8 @@ export interface NewBooking extends BookingRequest {
 
 export interface SlotToBook {
   startsAt: Date;
-  trade: string;
+  /** Every trade the slot's contractor offers, main trade first. */
+  trades: string[];
 }
 
 export interface StoredResponse {
@@ -212,7 +213,8 @@ export class BookingService {
       if (slot.startsAt <= now) {
         throw invalidInput('the slot has already started');
       }
-      if (slot.trade !== project.task.trade) {
+      // Since 0.4.0 a contractor may offer several trades; any of them will do.
+      if (!slot.trades.includes(project.task.trade)) {
         throw invalidInput(`the task needs a ${project.task.trade} contractor`);
       }
 
