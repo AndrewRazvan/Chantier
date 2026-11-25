@@ -23,6 +23,25 @@ const toUser = (row: UserRow): UserRecord => ({
   role: row.role,
 });
 
+export interface ProfileRow {
+  company_name: string;
+  trade: string;
+  other_trades: string[];
+  regions: string[];
+  languages: string[];
+}
+
+export const PROFILE_COLUMNS = 'company_name, trade, other_trades, regions, languages';
+
+/** The API shows one `trades` list, main trade first; the table keeps the others apart. */
+export const toProfile = (row: ProfileRow): ContractorProfile => ({
+  companyName: row.company_name,
+  trade: row.trade,
+  trades: [row.trade, ...row.other_trades],
+  regions: row.regions,
+  languages: row.languages,
+});
+
 export class AuthRepository implements AuthStore {
   constructor(private readonly pool: pg.Pool) {}
 
@@ -43,9 +62,16 @@ export class AuthRepository implements AuthStore {
       const user = toUser(rows[0]!);
       if (contractor) {
         await client.query(
-          `INSERT INTO contractors (user_id, company_name, trade, regions, languages)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [user.id, contractor.companyName, contractor.trade, contractor.regions, contractor.languages],
+          `INSERT INTO contractors (user_id, company_name, trade, other_trades, regions, languages)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [
+            user.id,
+            contractor.companyName,
+            contractor.trade,
+            contractor.trades.filter((trade) => trade !== contractor.trade),
+            contractor.regions,
+            contractor.languages,
+          ],
         );
       }
       await client.query('COMMIT');
@@ -62,16 +88,11 @@ export class AuthRepository implements AuthStore {
   }
 
   async findContractorProfile(userId: string): Promise<ContractorProfile | null> {
-    const { rows } = await this.pool.query<{
-      company_name: string;
-      trade: string;
-      regions: string[];
-      languages: string[];
-    }>(`SELECT company_name, trade, regions, languages FROM contractors WHERE user_id = $1`, [userId]);
-    const row = rows[0];
-    return row
-      ? { companyName: row.company_name, trade: row.trade, regions: row.regions, languages: row.languages }
-      : null;
+    const { rows } = await this.pool.query<ProfileRow>(
+      `SELECT ${PROFILE_COLUMNS} FROM contractors WHERE user_id = $1`,
+      [userId],
+    );
+    return rows[0] ? toProfile(rows[0]) : null;
   }
 
   async findUserByEmail(email: string): Promise<UserRecord | null> {
