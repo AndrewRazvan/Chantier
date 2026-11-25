@@ -15,6 +15,8 @@ export interface ContractorProfile {
   regions: string[];
   /** Added in API 0.3.0, so optional. */
   languages?: string[];
+  /** Added in API 0.4.0, so optional. Every trade offered, main `trade` first. */
+  trades?: string[];
 }
 
 export class ApiError extends Error {
@@ -50,6 +52,12 @@ export function subscribeSession(listener: () => void): () => void {
 }
 
 export const signOut = () => saveSession(null);
+
+/** Keeps the signed-in contractor's profile current after they change it. */
+export function rememberContractorProfile(contractor: ContractorProfile): void {
+  const session = getSession();
+  if (session) saveSession({ ...session, contractor });
+}
 
 async function send<T>(path: string, init: RequestInit, token?: string): Promise<T> {
   const response = await fetch(`/api${path}`, {
