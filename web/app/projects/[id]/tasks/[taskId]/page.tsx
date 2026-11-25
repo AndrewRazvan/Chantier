@@ -116,6 +116,9 @@ function FindContractor(_: { session: Session }) {
       {listings.map(({ contractor, slots }) => (
         <section className="contractor" key={contractor.id}>
           <h2>{contractor.name}</h2>
+          {contractor.trades && contractor.trades.length > 1 && (
+            <p className="row-meta">Trades: {contractor.trades.join(', ')}</p>
+          )}
           {contractor.languages && contractor.languages.length > 0 && (
             <p className="row-meta">Speaks {contractor.languages.map(languageName).join(', ')}</p>
           )}
