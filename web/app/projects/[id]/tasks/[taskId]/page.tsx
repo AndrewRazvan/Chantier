@@ -72,7 +72,8 @@ function FindContractor(_: { session: Session }) {
         taskId,
         note,
       });
-      router.push('/bookings');
+      // Back to the plan, which confirms the request and points to the next step.
+      router.push(`/projects/${id}?booked=${taskId}`);
     } catch (failure) {
       setError(errorMessage(failure));
       setSelected(null);
