@@ -741,6 +741,22 @@ form > .button {
   color: var(--accent-dark);
 }
 
+.profile-editor {
+  display: grid;
+  gap: 16px;
+  margin: 16px 0 24px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--tint);
+}
+
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0 16px;
+}
+
 @media (max-width: 520px) {
   .account-email {
     display: none;
