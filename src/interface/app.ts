@@ -61,7 +61,7 @@ export function createApp({
   });
 
   app.use('/v1', authRoutes(authService, tokens));
-  app.use('/v1', contractorRoutes(contractorService));
+  app.use('/v1', contractorRoutes(contractorService, tokens));
   app.use('/v1', bookingRoutes(bookingService, tokens, rateLimiter));
   app.use('/v1', projectRoutes(projectService, tokens, rateLimiter));
   app.use('/v1', slotRoutes(slotService, tokens));
