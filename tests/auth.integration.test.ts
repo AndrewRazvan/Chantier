@@ -69,7 +69,11 @@ describe.skipIf(!url)('auth against Postgres', async () => {
       .get('/v1/me')
       .set('Authorization', `Bearer ${session.body.accessToken}`);
     // Registered without languages, as a 0.2.0 client would: the profile says none.
-    expect(me.body).toEqual({ id: created.body.id, role: 'contractor', contractor: { ...contractor, languages: [] } });
+    expect(me.body).toEqual({
+      id: created.body.id,
+      role: 'contractor',
+      contractor: { ...contractor, languages: [], trades: [contractor.trade] },
+    });
   });
 
   it('stores the languages a contractor registers with (0.3.0), without duplicates', async () => {
@@ -78,7 +82,16 @@ describe.skipIf(!url)('auth against Postgres', async () => {
     await register(email, { role: 'contractor', contractor: { ...contractor, languages: ['fr', 'en', 'fr'] } }).expect(201);
     const session = await login(email).expect(200);
     const me = await request(app).get('/v1/me').set('Authorization', `Bearer ${session.body.accessToken}`);
-    expect(me.body.contractor).toEqual({ ...contractor, languages: ['fr', 'en'] });
+    expect(me.body.contractor).toEqual({ ...contractor, languages: ['fr', 'en'], trades: ['electrical'] });
+  });
+
+  it('stores several trades at registration, main trade first (0.4.0)', async () => {
+    const email = newEmail();
+    const contractor = { companyName: 'Rénovation Test', trade: 'drywall', regions: ['Laval'] };
+    await register(email, { role: 'contractor', contractor: { ...contractor, trades: ['painting', 'drywall'] } }).expect(201);
+    const session = await login(email).expect(200);
+    const me = await request(app).get('/v1/me').set('Authorization', `Bearer ${session.body.accessToken}`);
+    expect(me.body.contractor).toMatchObject({ trade: 'drywall', trades: ['drywall', 'painting'] });
   });
 
   it('gives homeowners no contractor profile', async () => {
@@ -101,6 +114,8 @@ describe.skipIf(!url)('auth against Postgres', async () => {
       ['an upper-case language', { ...valid, languages: ['FR'] }],
       ['a three-letter language', { ...valid, languages: ['fra'] }],
       ['too many languages', { ...valid, languages: 'abcdefghijk'.split('').map((c) => `${c}a`) }],
+      ['an unknown second trade', { ...valid, trades: ['roofing'] }],
+      ['trades not a list', { ...valid, trades: 'painting' }],
     ])('rejects %s and creates no account', async (_name, contractor) => {
       const email = newEmail();
       const res = await register(email, { role: 'contractor', contractor });
