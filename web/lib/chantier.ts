@@ -94,9 +94,17 @@ export async function listOpenSlots(contractorId: string): Promise<Slot[]> {
   return (await authedFetch<{ slots: Slot[] }>(path)).slots;
 }
 
-/** The signed-in contractor's own times for the next 14 days, whatever their status. */
-export async function listMySlots(): Promise<Slot[]> {
-  return (await authedFetch<{ slots: Slot[] }>('/v1/contractors/me/slots')).slots;
+/**
+ * The signed-in contractor's own times, whatever their status: from `from` (inclusive) to
+ * `to` (exclusive), or the API's default of the next 14 days.
+ */
+export async function listMySlots(from?: Date, to?: Date): Promise<Slot[]> {
+  const query = new URLSearchParams({
+    ...(from ? { from: from.toISOString() } : {}),
+    ...(to ? { to: to.toISOString() } : {}),
+  });
+  const path = `/v1/contractors/me/slots${query.size ? `?${query}` : ''}`;
+  return (await authedFetch<{ slots: Slot[] }>(path)).slots;
 }
 
 /**
