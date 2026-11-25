@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { RequireRole } from '@/components/session';
+import { SlotPicker } from '@/components/slot-picker';
 import { ErrorNote } from '@/components/status';
 import type { Session } from '@/lib/api';
 import { LANGUAGES, languageName } from '@/lib/catalog';
@@ -125,19 +126,7 @@ function FindContractor(_: { session: Session }) {
           {slots.length === 0 ? (
             <p className="row-meta">No open times right now.</p>
           ) : (
-            <div className="slot-list">
-              {slots.map((slot) => (
-                <button
-                  type="button"
-                  key={slot.id}
-                  className="button button-quiet"
-                  aria-pressed={selected?.id === slot.id}
-                  onClick={() => setSelected(slot)}
-                >
-                  {formatDateTime(slot.startsAt)}
-                </button>
-              ))}
-            </div>
+            <SlotPicker slots={slots} selectedId={selected?.id ?? null} onSelect={setSelected} />
           )}
           {selected?.contractorId === contractor.id && (
             <form className="booking-form" onSubmit={book}>
