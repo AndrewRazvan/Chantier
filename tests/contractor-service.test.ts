@@ -5,11 +5,13 @@ import {
   type ContractorQuery,
   type ContractorStore,
 } from '../src/domain/contractor-service.js';
+import type { ProfileChanges } from '../src/domain/contractor-profile.js';
 
 const PLUMBER: Contractor = {
   id: '6f1d7c9e-1a0b-4c55-9a51-0c6d2f1b8e77',
   name: 'Plomberie Tremblay',
   trade: 'plumbing',
+  trades: ['plumbing'],
   regions: ['Laval'],
   languages: ['fr', 'en'],
 };
@@ -17,13 +19,18 @@ const PLUMBER: Contractor = {
 /** Records the query it was given, so tests can check what reached the data layer. */
 function fakeStore(result: Contractor[] = [PLUMBER]) {
   const calls: ContractorQuery[] = [];
+  const updates: { userId: string; changes: ProfileChanges }[] = [];
   const store: ContractorStore = {
     async search(query) {
       calls.push(query);
       return result;
     },
+    async updateProfile(userId, changes) {
+      updates.push({ userId, changes });
+      return { companyName: 'Plomberie Tremblay', trade: 'plumbing', trades: ['plumbing'], regions: ['Laval'], languages: [] };
+    },
   };
-  return { store, calls };
+  return { store, calls, updates };
 }
 
 async function expectValidationError(query: Record<string, unknown>) {
@@ -81,4 +88,46 @@ describe('contractor search', () => {
   it.each(['0', '101', 'abc', '1.5', '-3', ' 5'])('rejects limit=%j', (limit) =>
     expectValidationError({ limit }),
   );
+});
+
+describe('changing a contractor profile (0.4.0)', () => {
+  const contractor = { id: 'user-7', role: 'contractor' as const };
+
+  it('changes only the caller’s own profile, with the fields sent', async () => {
+    const { store, updates } = fakeStore();
+    await new ContractorService(store).updateProfile(contractor, { trades: ['painting', 'finishing', 'painting'] });
+    expect(updates).toEqual([{ userId: 'user-7', changes: { trades: ['painting', 'finishing'] } }]);
+  });
+
+  it('passes regions and languages through when sent', async () => {
+    const { store, updates } = fakeStore();
+    await new ContractorService(store).updateProfile(contractor, { regions: ['Laval'], languages: [] });
+    expect(updates[0]!.changes).toEqual({ regions: ['Laval'], languages: [] });
+  });
+
+  it('refuses a homeowner with 403', async () => {
+    const { store, updates } = fakeStore();
+    await expect(
+      new ContractorService(store).updateProfile({ id: 'h', role: 'homeowner' }, { trades: ['painting'] }),
+    ).rejects.toMatchObject({ status: 403, code: 'forbidden' });
+    expect(updates).toEqual([]);
+  });
+
+  it.each([
+    ['an empty body', {}],
+    ['not an object', ['painting']],
+    ['an unknown field', { companyName: 'New name' }],
+    ['no trades', { trades: [] }],
+    ['an unknown trade', { trades: ['roofing'] }],
+    ['no regions', { regions: [] }],
+    ['an unknown region', { regions: ['Toronto'] }],
+    ['a malformed language', { languages: ['FR'] }],
+  ])('refuses %s with 422', async (_, body) => {
+    const { store, updates } = fakeStore();
+    await expect(new ContractorService(store).updateProfile(contractor, body)).rejects.toMatchObject({
+      status: 422,
+      code: 'validation_error',
+    });
+    expect(updates).toEqual([]);
+  });
 });

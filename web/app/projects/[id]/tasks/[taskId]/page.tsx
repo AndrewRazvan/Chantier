@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { RequireRole } from '@/components/session';
+import { SlotPicker } from '@/components/slot-picker';
 import { ErrorNote } from '@/components/status';
 import type { Session } from '@/lib/api';
 import { LANGUAGES, languageName } from '@/lib/catalog';
@@ -71,7 +72,8 @@ function FindContractor(_: { session: Session }) {
         taskId,
         note,
       });
-      router.push('/bookings');
+      // Back to the plan, which confirms the request and points to the next step.
+      router.push(`/projects/${id}?booked=${taskId}`);
     } catch (failure) {
       setError(errorMessage(failure));
       setSelected(null);
@@ -116,25 +118,16 @@ function FindContractor(_: { session: Session }) {
       {listings.map(({ contractor, slots }) => (
         <section className="contractor" key={contractor.id}>
           <h2>{contractor.name}</h2>
+          {contractor.trades && contractor.trades.length > 1 && (
+            <p className="row-meta">Trades: {contractor.trades.join(', ')}</p>
+          )}
           {contractor.languages && contractor.languages.length > 0 && (
             <p className="row-meta">Speaks {contractor.languages.map(languageName).join(', ')}</p>
           )}
           {slots.length === 0 ? (
             <p className="row-meta">No open times right now.</p>
           ) : (
-            <div className="slot-list">
-              {slots.map((slot) => (
-                <button
-                  type="button"
-                  key={slot.id}
-                  className="button button-quiet"
-                  aria-pressed={selected?.id === slot.id}
-                  onClick={() => setSelected(slot)}
-                >
-                  {formatDateTime(slot.startsAt)}
-                </button>
-              ))}
-            </div>
+            <SlotPicker slots={slots} selectedId={selected?.id ?? null} onSelect={setSelected} />
           )}
           {selected?.contractorId === contractor.id && (
             <form className="booking-form" onSubmit={book}>

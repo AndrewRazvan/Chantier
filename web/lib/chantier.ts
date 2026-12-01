@@ -1,5 +1,5 @@
 // Calls to the Chantier API for everything after sign-in. Types follow openapi/openapi.yaml.
-import { authedFetch } from './api';
+import { authedFetch, type ContractorProfile } from './api';
 
 export type PlanStatus = 'pending' | 'ready' | 'failed';
 export type PlanSource = 'llm' | 'template';
@@ -31,6 +31,8 @@ export interface Contractor {
   regions: string[];
   /** Added in API 0.3.0, so optional. Empty when the contractor has not said. */
   languages?: string[];
+  /** Added in API 0.4.0, so optional. Every trade offered, main `trade` first. */
+  trades?: string[];
 }
 
 export interface Slot {
@@ -120,6 +122,17 @@ export function publishSlot(startsAt: Date) {
       { 'Idempotency-Key': crypto.randomUUID() },
     ),
   );
+}
+
+/**
+ * Replaces the lists sent; the ones left out stay as they are. No Idempotency-Key: sending
+ * the same change twice leaves the profile as sending it once.
+ */
+export function updateMyProfile(changes: { trades?: string[]; regions?: string[]; languages?: string[] }) {
+  return authedFetch<ContractorProfile>('/v1/contractors/me', {
+    method: 'PATCH',
+    body: JSON.stringify(changes),
+  });
 }
 
 // Bookings

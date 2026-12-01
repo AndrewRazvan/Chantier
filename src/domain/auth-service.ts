@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import argon2 from 'argon2';
-import { LANGUAGE_CODE, MAX_LANGUAGES, REGIONS, TRADES } from './catalog.js';
 import { concurrencyLimit } from './concurrency-limit.js';
+import { readNewProfile, type ContractorProfile } from './contractor-profile.js';
 import { ProblemError } from './errors.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -21,13 +21,7 @@ export interface NewRefreshToken {
   expiresAt: Date;
 }
 
-export interface ContractorProfile {
-  companyName: string;
-  trade: string;
-  regions: string[];
-  /** ISO 639-1 codes. Optional on registration since 0.3.0; empty when not stated. */
-  languages: string[];
-}
+export type { ContractorProfile } from './contractor-profile.js';
 
 export interface AuthStore {
   /** Creates the account and any contractor profile together. Returns null when the email is taken. */
@@ -76,40 +70,6 @@ function readCredentials(body: unknown): { email: string; password: string } {
   return { email: email.toLowerCase(), password };
 }
 
-function readContractorProfile(value: unknown): ContractorProfile {
-  const { companyName, trade, regions, languages } = (value ?? {}) as Record<string, unknown>;
-  const name = typeof companyName === 'string' ? companyName.trim() : '';
-  if (name.length < 2 || name.length > 120) {
-    throw invalidInput('contractor.companyName must be 2 to 120 characters');
-  }
-  if (typeof trade !== 'string' || !TRADES.includes(trade)) {
-    throw invalidInput(`contractor.trade must be one of: ${TRADES.join(', ')}`);
-  }
-  if (
-    !Array.isArray(regions) ||
-    regions.length === 0 ||
-    !regions.every((region) => REGIONS.includes(region))
-  ) {
-    throw invalidInput(`contractor.regions must list at least one of: ${REGIONS.join(', ')}`);
-  }
-  // Optional, so a 0.2.0 client that never sends it still registers.
-  if (
-    languages !== undefined &&
-    (!Array.isArray(languages) ||
-      languages.length > MAX_LANGUAGES ||
-      !languages.every((code) => typeof code === 'string' && LANGUAGE_CODE.test(code)))
-  ) {
-    throw invalidInput(
-      `contractor.languages must list at most ${MAX_LANGUAGES} two-letter ISO 639-1 codes, such as fr`,
-    );
-  }
-  return {
-    companyName: name,
-    trade,
-    regions: [...new Set<string>(regions)],
-    languages: [...new Set<string>((languages as string[] | undefined) ?? [])],
-  };
-}
 
 /**
  * Argon2 runs on libuv's thread pool (UV_THREADPOOL_SIZE, 4 by default), and so does part
@@ -141,7 +101,7 @@ export class AuthService {
       throw invalidInput(`role must be one of: ${ROLES.join(', ')}`);
     }
 
-    const profile = role === 'contractor' ? readContractorProfile(contractor) : null;
+    const profile = role === 'contractor' ? readNewProfile(contractor) : null;
 
     const passwordHash = await hashing(() => argon2.hash(password, { type: argon2.argon2id }));
     const user = await this.store.createUser(email, passwordHash, role as Role, profile);

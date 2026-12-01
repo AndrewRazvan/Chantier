@@ -212,6 +212,25 @@ async function contractors() {
   await check('GET /v1/contractors refuses a malformed language with 422', async () => {
     expectStatus(await search({ language: 'French' }), 422, 'validation_error');
   });
+
+  // Plumbing stays the main trade, so the booking flow below still matches.
+  const patchProfile = (token: string, body: unknown) =>
+    call({ method: 'patch', path: '/v1/contractors/me', token, body });
+  await check('PATCH /v1/contractors/me adds a second trade (0.4.0)', async () => {
+    const reply = await patchProfile(contractor.token, { trades: ['plumbing', 'drywall'] });
+    expectStatus(reply, 200);
+    expectTrue(reply.body.trade === 'plumbing' && reply.body.trades.join() === 'plumbing,drywall', 'trades not saved');
+  });
+  await check('GET /v1/contractors finds the contractor by their second trade', async () => {
+    const reply = await search({ trade: 'drywall', region: 'Laval', limit: '100' });
+    expectTrue(reply.body.contractors.some((c: { name: string }) => c.name === companyName), 'not found by drywall');
+  });
+  await check('PATCH /v1/contractors/me refuses a homeowner with 403', async () => {
+    expectStatus(await patchProfile(homeowner.token, { trades: ['drywall'] }), 403, 'forbidden');
+  });
+  await check('PATCH /v1/contractors/me refuses an unknown trade with 422', async () => {
+    expectStatus(await patchProfile(contractor.token, { trades: ['roofing'] }), 422, 'validation_error');
+  });
 }
 
 async function projects() {

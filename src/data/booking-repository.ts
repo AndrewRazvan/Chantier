@@ -122,13 +122,14 @@ class PgBookingTransaction implements BookingTransaction {
   }
 
   async findSlot(slotId: string): Promise<SlotToBook | null> {
-    const { rows } = await this.client.query<{ starts_at: Date; trade: string }>(
-      `SELECT s.starts_at, c.trade
+    const { rows } = await this.client.query<{ starts_at: Date; trade: string; other_trades: string[] }>(
+      `SELECT s.starts_at, c.trade, c.other_trades
        FROM slots s JOIN contractors c ON c.id = s.contractor_id
        WHERE s.id = $1`,
       [slotId],
     );
-    return rows[0] ? { startsAt: rows[0].starts_at, trade: rows[0].trade } : null;
+    const row = rows[0];
+    return row ? { startsAt: row.starts_at, trades: [row.trade, ...row.other_trades] } : null;
   }
 
   async holdSlot(slotId: string): Promise<boolean> {

@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { RequireRole } from '@/components/session';
 import { BookingBadge, ErrorNote } from '@/components/status';
+import { ProfileEditor } from '@/components/profile-editor';
 import { WeekCalendar } from '@/components/week-calendar';
-import { ApiError, type Session } from '@/lib/api';
+import { ApiError, rememberContractorProfile, type Session } from '@/lib/api';
 import { languageName } from '@/lib/catalog';
 import {
   isLive,
@@ -52,6 +53,7 @@ function Calendar({ session }: { session: Session }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
   const publishButton = useRef<HTMLButtonElement>(null);
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
@@ -147,12 +149,28 @@ function Calendar({ session }: { session: Session }) {
       <p className="lead">
         {profile
           ? [
-              profile.trade,
+              (profile.trades ?? [profile.trade]).join(', '),
               profile.regions.join(', '),
               ...(profile.languages?.length ? [profile.languages.map(languageName).join(', ')] : []),
             ].join(' · ')
           : 'This account has no company profile. Create a new contractor account to add one.'}
       </p>
+      {profile && !editingProfile && (
+        <button type="button" className="link-button" onClick={() => setEditingProfile(true)}>
+          Edit profile
+        </button>
+      )}
+      {profile && editingProfile && (
+        <ProfileEditor
+          profile={profile}
+          onCancel={() => setEditingProfile(false)}
+          onSaved={(saved) => {
+            rememberContractorProfile(saved);
+            setEditingProfile(false);
+            setNotice('Profile saved.');
+          }}
+        />
+      )}
       <ErrorNote message={error} />
       <div aria-live="polite">{notice && <p className="success-note">{notice}</p>}</div>
 

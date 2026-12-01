@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Chantier API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Planning and booking service for jobs around the house. Homeowners describe a job,
     receive an ordered trade-by-trade plan, and book site visits with contractors.
@@ -25,6 +25,13 @@ info:
     array on `Contractor` and `ContractorProfile`, and an optional `language` filter on
     `GET /v1/contractors`. A client written for 0.2.0 sends the same requests and gets the
     same answers, plus a field it ignores.
+
+    0.4.0 lets a contractor offer several trades: an optional `trades` list on `Contractor`
+    and `ContractorProfile` (the existing `trade` stays, as the main trade, and is always in
+    the list), and `PATCH /v1/contractors/me` to change trades, regions and languages. The
+    `trade` filter now also matches a contractor's other trades, so a search can return a
+    contractor whose main `trade` differs from the one asked for; a contractor with one trade,
+    the only kind before 0.4.0, is found exactly as before.
 servers:
   - url: http://localhost:3000
     description: Local Docker Compose
@@ -244,6 +251,9 @@ paths:
         - name: trade
           in: query
           required: false
+          description: |
+            Contractors who offer this trade: their main `trade`, or since 0.4.0 any of
+            their `trades`.
           schema:
             $ref: '#/components/schemas/Trade'
         - name: region
@@ -296,6 +306,42 @@ paths:
                 $ref: '#/components/schemas/SlotList'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/contractors/me:
+    patch:
+      operationId: updateMyProfile
+      summary: Change the calling contractor's trades, regions or languages
+      description: |
+        Added in 0.4.0. Contractors only, and only their own profile: the profile is found
+        from the token, never from the request. Each field sent replaces the stored list;
+        fields left out are unchanged. The main `trade` stays the same while it is still
+        listed in `trades`; otherwise the first trade listed becomes the main one.
+
+        No `Idempotency-Key`: the request sets values rather than adding anything, so
+        sending it twice leaves the profile exactly as sending it once.
+      tags: [contractors]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateContractorProfileRequest'
+      responses:
+        '200':
+          description: The profile after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractorProfile'
+        '400':
+          $ref: '#/components/responses/MalformedJson'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/ValidationError'
   /v1/contractors/me/slots:
@@ -770,6 +816,39 @@ components:
           uniqueItems: true
           items:
             $ref: '#/components/schemas/Language'
+        trades:
+          description: |
+            Added in 0.4.0. Every trade the company offers, main `trade` first. Optional when
+            registering: without it the company offers only `trade`.
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Trade'
+    UpdateContractorProfileRequest:
+      description: Added in 0.4.0. At least one field; each one sent replaces the stored list.
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        trades:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Trade'
+        regions:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Region'
+        languages:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Language'
     Caller:
       type: object
       required: [id, role, contractor]
@@ -908,6 +987,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Language'
+        trades:
+          description: |
+            Added in 0.4.0, so not required. Every trade the contractor offers, main `trade`
+            first.
+          type: array
+          items:
+            $ref: '#/components/schemas/Trade'
     ContractorList:
       type: object
       required: [contractors]

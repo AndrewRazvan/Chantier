@@ -131,6 +131,18 @@ describe.skipIf(!url)('bookings against Postgres', async () => {
   });
 
   describe('POST /v1/bookings', () => {
+    it('books a contractor whose second trade is the task’s (0.4.0)', async () => {
+      const homeowner = await newUser('homeowner');
+      const plumber = await newContractor('plumbing');
+      await one(`UPDATE contractors SET other_trades = '{electrical}' WHERE id = $1 RETURNING id`, [plumber.contractorId]);
+      const { projectId, taskId } = await newProject(homeowner.id, 'electrical');
+      const slotId = await newSlot(plumber.contractorId);
+      const res = await book(homeowner.token, { slotId, projectId, taskId });
+      expect(res.status).toBe(201);
+      expect(res.body.contractor.trade).toBe('plumbing');
+      expect(res.body.task.trade).toBe('electrical');
+    });
+
     it('holds the slot and returns the booking', async () => {
       const { homeowner, contractor, slotId, body } = await scene();
       const res = await book(homeowner.token, { ...body, note: 'Back door' });

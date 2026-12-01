@@ -106,7 +106,7 @@ export class NotificationRepository implements NotificationStore {
     const { rows } = await this.pool.query<ContentRow>(
       `SELECT CASE WHEN $2::notification_kind = 'slot_held'
                    THEN contractor_user.email ELSE homeowner.email END AS recipient_email,
-              c.company_name, c.trade, t.title AS task_title, p.address, p.region,
+              c.company_name, t.trade, t.title AS task_title, p.address, p.region,
               s.starts_at, b.hold_expires_at, b.slot_id
        FROM bookings b
        JOIN slots s ON s.id = b.slot_id
@@ -137,13 +137,17 @@ export class NotificationRepository implements NotificationStore {
     };
   }
 
+  /**
+   * Other open visits for the task's trade (row.trade is the task's, not the booked
+   * contractor's main trade), from any contractor who offers it in the project's region.
+   */
   private async alternatives(row: ContentRow): Promise<AlternativeVisit[]> {
     const { rows } = await this.pool.query<{ company_name: string; starts_at: Date }>(
       `SELECT c.company_name, s.starts_at
        FROM slots s
        JOIN contractors c ON c.id = s.contractor_id
        WHERE s.status = 'open'
-         AND c.trade = $1
+         AND (c.trade = $1 OR $1 = ANY (c.other_trades))
          AND $2 = ANY (c.regions)
          AND s.starts_at > now()
          AND s.id <> $3

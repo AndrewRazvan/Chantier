@@ -423,6 +423,77 @@ form > .button {
   color: #fff;
 }
 
+.day-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.day-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 5rem;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #8a929c;
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.day-chip:hover {
+  background: var(--tint);
+}
+
+.day-chip-dow {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.day-chip-date {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-chip-count {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.day-chip[aria-pressed='true'],
+.day-chip[aria-pressed='true']:hover {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.day-chip[aria-pressed='true'] .day-chip-dow,
+.day-chip[aria-pressed='true'] .day-chip-count {
+  color: #d9dde2;
+}
+
+.booking-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.booking-group .rows {
+  margin-top: 12px;
+}
+
+.success-note p + p {
+  margin-top: 6px;
+}
+
 .booking-form {
   margin-top: 20px;
   padding-top: 20px;
@@ -739,6 +810,22 @@ form > .button {
   align-items: center;
   cursor: pointer;
   color: var(--accent-dark);
+}
+
+.profile-editor {
+  display: grid;
+  gap: 16px;
+  margin: 16px 0 24px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--tint);
+}
+
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0 16px;
 }
 
 @media (max-width: 520px) {

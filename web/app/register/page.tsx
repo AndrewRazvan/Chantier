@@ -18,8 +18,15 @@ export default function RegisterPage() {
   const [trade, setTrade] = useState(TRADES[0]!);
   const [regions, setRegions] = useState<string[]>([]);
   const [languages, setLanguages] = useState<string[]>([]);
+  const [otherTrades, setOtherTrades] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  function toggleOtherTrade(name: string) {
+    setOtherTrades((current) =>
+      current.includes(name) ? current.filter((t) => t !== name) : [...current, name],
+    );
+  }
 
   function toggleLanguage(code: string) {
     setLanguages((current) =>
@@ -42,7 +49,10 @@ export default function RegisterPage() {
     setBusy(true);
     setError('');
     try {
-      const contractor = role === 'contractor' ? { companyName, trade, regions, languages } : undefined;
+      const contractor =
+        role === 'contractor'
+          ? { companyName, trade, trades: [trade, ...otherTrades.filter((t) => t !== trade)], regions, languages }
+          : undefined;
       const session = await signUp(email, password, role, contractor);
       router.replace(homeFor(session.role));
     } catch (failure) {
@@ -93,7 +103,7 @@ export default function RegisterPage() {
               />
             </div>
             <div>
-              <label htmlFor="trade">Trade</label>
+              <label htmlFor="trade">Main trade</label>
               <select id="trade" value={trade} onChange={(event) => setTrade(event.target.value)}>
                 {TRADES.map((name) => (
                   <option key={name} value={name}>
@@ -103,30 +113,49 @@ export default function RegisterPage() {
               </select>
             </div>
             <fieldset>
+              <legend>Other trades you offer (optional)</legend>
+              <div className="check-grid">
+                {TRADES.filter((name) => name !== trade).map((name) => (
+                  <label className="radio" key={name}>
+                    <input
+                      type="checkbox"
+                      checked={otherTrades.includes(name)}
+                      onChange={() => toggleOtherTrade(name)}
+                    />
+                    {name[0]!.toUpperCase() + name.slice(1)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset>
               <legend>Regions you serve</legend>
-              {REGIONS.map((region) => (
-                <label className="radio" key={region}>
-                  <input
-                    type="checkbox"
-                    checked={regions.includes(region)}
-                    onChange={() => toggleRegion(region)}
-                  />
-                  {region}
-                </label>
-              ))}
+              <div className="check-grid">
+                {REGIONS.map((region) => (
+                  <label className="radio" key={region}>
+                    <input
+                      type="checkbox"
+                      checked={regions.includes(region)}
+                      onChange={() => toggleRegion(region)}
+                    />
+                    {region}
+                  </label>
+                ))}
+              </div>
             </fieldset>
             <fieldset>
               <legend>Languages you work in (optional)</legend>
-              {LANGUAGES.map((code) => (
-                <label className="radio" key={code}>
-                  <input
-                    type="checkbox"
-                    checked={languages.includes(code)}
-                    onChange={() => toggleLanguage(code)}
-                  />
-                  {languageName(code)}
-                </label>
-              ))}
+              <div className="check-grid">
+                {LANGUAGES.map((code) => (
+                  <label className="radio" key={code}>
+                    <input
+                      type="checkbox"
+                      checked={languages.includes(code)}
+                      onChange={() => toggleLanguage(code)}
+                    />
+                    {languageName(code)}
+                  </label>
+                ))}
+              </div>
             </fieldset>
           </>
         )}
