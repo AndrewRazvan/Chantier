@@ -16,28 +16,36 @@ if (!password || password.length < 12) {
 }
 
 const DOMAIN = 'demo.chantier.test';
-const contractor = (slug: string, companyName: string, trade: string, regions: string[]): DemoContractor => ({
+const contractor = (
+  slug: string,
+  companyName: string,
+  trade: string,
+  regions: string[],
+  languages: string[],
+): DemoContractor => ({
   email: `${slug}@${DOMAIN}`,
   companyName,
   trade,
   regions,
+  languages,
 });
 
-// Fictional companies, at least one per trade, spread over the four regions.
+// Fictional companies, at least one per trade, spread over the four regions. Every one
+// works in French; some in English and other languages too, for the language filter.
 const CONTRACTORS = [
-  contractor('demolition', 'Démolition Rapide', 'demolition', ['Montréal', 'Laval']),
-  contractor('plumbing', 'Plomberie Tremblay', 'plumbing', ['Montréal', 'Laval', 'Longueuil']),
-  contractor('plumbing-south', 'Plomberie Rive-Sud', 'plumbing', ['Longueuil']),
-  contractor('electrical', 'Électricité Duval', 'electrical', ['Montréal', 'Laval']),
-  contractor('electrical-quebec', 'Électro Capitale', 'electrical', ['Québec']),
-  contractor('drywall', 'Gypse Pro', 'drywall', ['Montréal', 'Laval', 'Longueuil']),
-  contractor('finishing', 'Finition Gagnon', 'finishing', ['Montréal', 'Laval']),
-  contractor('grading', 'Terrassement Côté', 'grading', ['Laval', 'Québec']),
-  contractor('patio', 'Pavé Uni Bouchard', 'patio', ['Montréal', 'Laval']),
-  contractor('landscaping', 'Paysagement Vert', 'landscaping', ['Montréal', 'Laval', 'Québec']),
-  contractor('junk', 'Débarras Express', 'junk removal', ['Montréal', 'Laval', 'Longueuil', 'Québec']),
-  contractor('painting', 'Peinture Lavoie', 'painting', ['Montréal', 'Laval']),
-  contractor('cleaning', 'Nettoyage Éclat', 'cleaning', ['Montréal', 'Laval', 'Longueuil', 'Québec']),
+  contractor('demolition', 'Démolition Rapide', 'demolition', ['Montréal', 'Laval'], ['fr']),
+  contractor('plumbing', 'Plomberie Tremblay', 'plumbing', ['Montréal', 'Laval', 'Longueuil'], ['fr', 'en']),
+  contractor('plumbing-south', 'Plomberie Rive-Sud', 'plumbing', ['Longueuil'], ['fr']),
+  contractor('electrical', 'Électricité Duval', 'electrical', ['Montréal', 'Laval'], ['fr', 'en']),
+  contractor('electrical-quebec', 'Électro Capitale', 'electrical', ['Québec'], ['fr']),
+  contractor('drywall', 'Gypse Pro', 'drywall', ['Montréal', 'Laval', 'Longueuil'], ['fr', 'en', 'pt']),
+  contractor('finishing', 'Finition Gagnon', 'finishing', ['Montréal', 'Laval'], ['fr']),
+  contractor('grading', 'Terrassement Côté', 'grading', ['Laval', 'Québec'], ['fr']),
+  contractor('patio', 'Pavé Uni Bouchard', 'patio', ['Montréal', 'Laval'], ['fr', 'en', 'it']),
+  contractor('landscaping', 'Paysagement Vert', 'landscaping', ['Montréal', 'Laval', 'Québec'], ['fr', 'en', 'es']),
+  contractor('junk', 'Débarras Express', 'junk removal', ['Montréal', 'Laval', 'Longueuil', 'Québec'], ['fr', 'en']),
+  contractor('painting', 'Peinture Lavoie', 'painting', ['Montréal', 'Laval'], ['fr', 'en']),
+  contractor('cleaning', 'Nettoyage Éclat', 'cleaning', ['Montréal', 'Laval', 'Longueuil', 'Québec'], ['fr', 'en', 'es', 'ar']),
 ];
 
 const description = 'Redo my kitchen and move the sink to the island';

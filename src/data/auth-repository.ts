@@ -43,9 +43,9 @@ export class AuthRepository implements AuthStore {
       const user = toUser(rows[0]!);
       if (contractor) {
         await client.query(
-          `INSERT INTO contractors (user_id, company_name, trade, regions)
-           VALUES ($1, $2, $3, $4)`,
-          [user.id, contractor.companyName, contractor.trade, contractor.regions],
+          `INSERT INTO contractors (user_id, company_name, trade, regions, languages)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [user.id, contractor.companyName, contractor.trade, contractor.regions, contractor.languages],
         );
       }
       await client.query('COMMIT');
@@ -66,9 +66,12 @@ export class AuthRepository implements AuthStore {
       company_name: string;
       trade: string;
       regions: string[];
-    }>(`SELECT company_name, trade, regions FROM contractors WHERE user_id = $1`, [userId]);
+      languages: string[];
+    }>(`SELECT company_name, trade, regions, languages FROM contractors WHERE user_id = $1`, [userId]);
     const row = rows[0];
-    return row ? { companyName: row.company_name, trade: row.trade, regions: row.regions } : null;
+    return row
+      ? { companyName: row.company_name, trade: row.trade, regions: row.regions, languages: row.languages }
+      : null;
   }
 
   async findUserByEmail(email: string): Promise<UserRecord | null> {

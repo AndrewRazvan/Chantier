@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Chantier API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Planning and booking service for jobs around the house. Homeowners describe a job,
     receive an ordered trade-by-trade plan, and book site visits with contractors.
@@ -20,6 +20,11 @@ info:
     **Evolution.** Changes within `/v1` are additive only: new optional request fields,
     new query parameters and new response fields. Clients must ignore response fields they
     do not recognise. Lists are wrapped in an object so paging can be added later.
+
+    **Changes.** 0.3.0 adds the languages a contractor works in: an optional `languages`
+    array on `Contractor` and `ContractorProfile`, and an optional `language` filter on
+    `GET /v1/contractors`. A client written for 0.2.0 sends the same requests and gets the
+    same answers, plus a field it ignores.
 servers:
   - url: http://localhost:3000
     description: Local Docker Compose
@@ -247,6 +252,12 @@ paths:
           description: Contractors who serve this region.
           schema:
             $ref: '#/components/schemas/Region'
+        - name: language
+          in: query
+          required: false
+          description: Added in 0.3.0. Contractors who work in this language.
+          schema:
+            $ref: '#/components/schemas/Language'
         - name: limit
           in: query
           required: false
@@ -697,6 +708,12 @@ components:
     Region:
       type: string
       enum: [Montréal, Laval, Longueuil, Québec]
+    Language:
+      description: |
+        An ISO 639-1 code, such as `fr` or `en`. A pattern rather than a list, so that
+        supporting another language never changes the contract.
+      type: string
+      pattern: '^[a-z]{2}$'
     LoginRequest:
       type: object
       required: [email, password]
@@ -745,6 +762,14 @@ components:
           minItems: 1
           items:
             $ref: '#/components/schemas/Region'
+        languages:
+          description: |
+            Added in 0.3.0. Optional when registering; an empty list means not stated.
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Language'
     Caller:
       type: object
       required: [id, role, contractor]
@@ -876,6 +901,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Region'
+        languages:
+          description: |
+            Added in 0.3.0, so not required: clients written for 0.2.0 ignore it. An empty
+            list means the contractor has not said.
+          type: array
+          items:
+            $ref: '#/components/schemas/Language'
     ContractorList:
       type: object
       required: [contractors]

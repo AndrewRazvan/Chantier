@@ -63,9 +63,11 @@ describe.skipIf(!url)('notification outbox against Postgres', () => {
        VALUES ($1, '2030-06-01T15:00:00Z', '2030-06-01T16:00:00Z', 'held') RETURNING id`,
       [contractor.id],
     );
+    // The homeowner is offered the five soonest open visits. An hour from now is sooner
+    // than any seeded slot, so this one is listed even on a database with demo data.
     await one(
       `INSERT INTO slots (contractor_id, starts_at, ends_at)
-       VALUES ($1, '2030-06-02T15:00:00Z', '2030-06-02T16:00:00Z') RETURNING id`,
+       VALUES ($1, now() + interval '1 hour', now() + interval '2 hours') RETURNING id`,
       [otherContractor.id],
     );
     const booking = await one<{ id: string }>(

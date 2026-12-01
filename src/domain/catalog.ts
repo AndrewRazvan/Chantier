@@ -14,3 +14,10 @@ export const TRADES: readonly string[] = [
 ];
 
 export const REGIONS: readonly string[] = ['Montréal', 'Laval', 'Longueuil', 'Québec'];
+
+/**
+ * An ISO 639-1 language code, such as `fr` or `en`. A pattern rather than a list, like the
+ * contract, so supporting another language never needs a code or contract change.
+ */
+export const LANGUAGE_CODE = /^[a-z]{2}$/;
+export const MAX_LANGUAGES = 10;

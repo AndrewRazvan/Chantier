@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`), projects (`POST`/`GET /v1/projects`, with a plan written by the worker: from an LLM when `LLM_API_KEY` is set, else from rule-based templates), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings` and `GET /v1/bookings/{id}`, confirm and decline) are built, so every contracted operation now exists; `POST /v1/projects` and `POST /v1/bookings` are rate limited per user. `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. When a hold runs out unanswered, the worker's sweeper expires the booking, releases the slot and emails the homeowner other open visits. `docker compose up` seeds demo accounts and two weeks of slots. The test front end runs the whole workflow against the API. Update this line as the project moves.
+> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`, with the optional `languages` field and `?language=` filter added in contract 0.3.0), projects (`POST`/`GET /v1/projects`, with a plan written by the worker: from an LLM when `LLM_API_KEY` is set, else from rule-based templates), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings` and `GET /v1/bookings/{id}`, confirm and decline) are built, so every contracted operation now exists; `POST /v1/projects` and `POST /v1/bookings` are rate limited per user. `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. When a hold runs out unanswered, the worker's sweeper expires the booking, releases the slot and emails the homeowner other open visits. `docker compose up` seeds demo accounts and two weeks of slots. The test front end runs the whole workflow against the API. Update this line as the project moves.
 
 ## Deadlines
 
@@ -51,7 +51,7 @@ npm install
 npm run dev
 ```
 
-Everything goes through the real API (`web/lib/chantier.ts`), proxied under `/api` so the API needs no CORS. Sign in with a demo account: a homeowner describes a job, sees the plan (and whether the AI or a template wrote it), books a visit per task, and follows it under Bookings; a contractor confirms or declines requests and publishes visit times under Calendar.
+Everything goes through the real API (`web/lib/chantier.ts`), proxied under `/api` so the API needs no CORS. Sign in with a demo account: a homeowner describes a job, sees the plan (and whether the AI or a template wrote it), books a visit per task, and follows it under Bookings; a contractor confirms or declines requests and manages a week calendar under Calendar: their visits by status, a click on a free half-hour to publish a one-hour visit (once or weekly), and full keyboard use (arrow keys, Enter).
 
 To check the running service against the contract, with the API running:
 
@@ -108,7 +108,7 @@ All paths are under `/v1`. Errors use `application/problem+json` with a stable `
 
 `POST /bookings` errors: `409 slot_unavailable`, `409 idempotency_key_reused`, `422 validation_error`, `401`, `404` (not found or not owned), `429 rate_limited`. A retry with the same key and body returns the original 201.
 
-**Planned backward-compatible change (required):** an optional `languages` array on contractor responses and an optional `?language=` search filter, in migration `005_contractor_languages`.
+**Backward-compatible change (required), contract 0.3.0:** an optional `languages` array on contractor responses and the contractor profile, and an optional `?language=` search filter, in migration `010_contractor_languages`. Codes are ISO 639-1 (`fr`, `en`), checked by pattern rather than a list, so another language never needs a contract change. Nothing a 0.2.0 client relies on changes: its requests are accepted as before (registration without `languages`, search without `language`), it gets the same contractors in the same order, and the only difference is a response field it ignores, which the contract's evolution rule already requires. Existing rows get an empty list ("not stated"), and inserts that leave the column out still work. `tests/contractors.integration.test.ts` checks a 0.2.0-style search against the old fields, and the seed fills in languages only where none were set.
 
 ## Core design
 
@@ -131,13 +131,13 @@ All paths are under `/v1`. Errors use `application/problem+json` with a stable `
 
 **LLM plan.** `src/worker/llm-planner.ts` calls any OpenAI-compatible chat completions API in JSON mode; Groq's free tier is the default, and OpenRouter, DeepSeek, Ollama or OpenAI only need different `LLM_BASE_URL` and `LLM_MODEL` values. It sends only the project description, never the address or an email. The call has a timeout (`LLM_TIMEOUT_MS`, default 10 s) and up to three attempts with backoff on timeouts, dropped connections, 429 and 5xx; a 429 asking for more than 5 s, or a 4xx such as a bad key, is not retried. The reply is untrusted: `validateLlmPlan` accepts only `{ "tasks": [{ "title", "trade" }] }` with 1 to 8 tasks, short one-line titles and trades from the catalog, and rejects anything else whole. The prompt tells the model to treat the description as data, but the validation is what limits a prompt injection: the worst outcome is a wrong but valid plan. If the call fails or the plan is rejected, the worker logs why (never the key, the description or the model's text), uses the template plan and sets `plan_source: "template"`. With no `LLM_API_KEY` the worker uses templates only.
 
-**Auth.** Argon2id passwords, 15-minute RS256 JWTs and refresh tokens. Verify signature, `iss`, `aud` and `exp`; pin the algorithm to RS256; publish public keys with a `kid`. Roles are `homeowner` and `contractor`. A non-owned resource returns 404, not 403. The AI agent only gets the read-only search tool.
+**Auth.** Argon2id passwords, 15-minute RS256 JWTs and refresh tokens. Verify signature, `iss`, `aud` and `exp`; pin the algorithm to RS256; publish public keys with a `kid`. Roles are `homeowner` and `contractor`. A non-owned resource returns 404, not 403. The AI agent only gets the read-only search tool. At most `UV_THREADPOOL_SIZE - 1` Argon2 operations run at once (`src/domain/auth-service.ts`): hashing shares libuv's thread pool with the DNS lookup and SCRAM handshake of a new database connection, and a burst of sign-ups used to queue those past the pool's 2 s connection timeout (10 of 200 simultaneous registrations failed; now 300 succeed).
 
 **Stability.** Per-user token buckets backed by Postgres (`rate_limit_buckets`, migration 007) on `POST /projects` and `POST /bookings`, returning `429 rate_limited` with `Retry-After`. Limits come from `RATE_LIMIT_PROJECTS_PER_MINUTE` (default 5) and `RATE_LIMIT_BOOKINGS_PER_MINUTE` (default 10); each is also the burst. The bucket is keyed by the user id from the verified token, and the middleware runs after authentication, so an anonymous request spends nothing. One `INSERT ... ON CONFLICT DO UPDATE ... WHERE tokens >= 1` refills and spends in a single statement, so concurrent requests queue on the row lock and cannot overspend (`tests/rate-limit.integration.test.ts` sends 30 at a burst of 10). Keeping the state in Postgres means every API instance shares the limit and a restart does not reset it.
 
 **Schema.** See the [schema diagram](docs/schema.png) for the tables, their relationships and the rules the database enforces.
 
-**Migrations.** `001_initial_schema`, `002_contractors`, `003_projects_slots_bookings`, `004_idempotency_keys`, `005_contractor_languages` (not written yet), `006_notification_outbox`, `007_rate_limit_buckets`, `008_hold_expired_notice`, `009_project_plan_lease`, then new numbered migrations for anything else. Apply them in order: node-pg-migrate refuses a database that ran `006` or later before `005`, so land `005` before applying them on a shared database.
+**Migrations.** `001_initial_schema`, `002_contractors`, `003_projects_slots_bookings`, `004_idempotency_keys`, `006_notification_outbox`, `007_rate_limit_buckets`, `008_hold_expired_notice`, `009_project_plan_lease`, `010_contractor_languages`, then new numbered migrations for anything else. There is no `005`: the languages change was planned as `005` but written after 006 to 009 had been applied, and node-pg-migrate refuses a database that ran a later migration before an earlier one, so it became `010`.
 
 ## Open fixes to the proposal
 
@@ -180,7 +180,7 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 - [x] Hold-expiry compensation (expire the booking, release the slot, notify the homeowner)
 - [x] LLM plan worker with template fallback
 - [x] Rate limiting
-- [ ] Migration 005 and the `languages` change
+- [x] The `languages` change (migration 010, contract 0.3.0)
 - [x] Next.js test front end
 - [ ] Demo: full workflow, foreign integration succeeding, one failure handled (provider killed mid-demo), forged token rejected, race script
 - [ ] Two or three presentation slides; 5-7 page PDF report; `final` tag

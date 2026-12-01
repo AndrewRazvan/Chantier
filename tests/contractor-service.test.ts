@@ -11,6 +11,7 @@ const PLUMBER: Contractor = {
   name: 'Plomberie Tremblay',
   trade: 'plumbing',
   regions: ['Laval'],
+  languages: ['fr', 'en'],
 };
 
 /** Records the query it was given, so tests can check what reached the data layer. */
@@ -39,13 +40,13 @@ describe('contractor search', () => {
     const { store, calls } = fakeStore();
     const result = await new ContractorService(store).search({ trade: 'plumbing', region: 'Laval' });
     expect(result).toEqual([PLUMBER]);
-    expect(calls).toEqual([{ trade: 'plumbing', region: 'Laval', limit: 50 }]);
+    expect(calls).toEqual([{ trade: 'plumbing', region: 'Laval', language: null, limit: 50 }]);
   });
 
   it('treats missing filters as no filter', async () => {
     const { store, calls } = fakeStore();
     await new ContractorService(store).search({});
-    expect(calls).toEqual([{ trade: null, region: null, limit: 50 }]);
+    expect(calls).toEqual([{ trade: null, region: null, language: null, limit: 50 }]);
   });
 
   it('accepts a limit between 1 and 100', async () => {
@@ -55,6 +56,18 @@ describe('contractor search', () => {
     await service.search({ limit: '100' });
     expect(calls.map((call) => call.limit)).toEqual([1, 100]);
   });
+
+  it('passes a language filter through (0.3.0)', async () => {
+    const { store, calls } = fakeStore();
+    await new ContractorService(store).search({ trade: 'plumbing', language: 'fr' });
+    expect(calls[0]!.language).toBe('fr');
+  });
+
+  it.each(['FR', 'fra', 'f', '', 'f1', ' fr'])('rejects language=%j', (language) =>
+    expectValidationError({ language }),
+  );
+
+  it('rejects a repeated language', () => expectValidationError({ language: ['fr', 'en'] }));
 
   it('rejects an unknown trade', () => expectValidationError({ trade: 'astrology' }));
 

@@ -6,6 +6,7 @@ export interface DemoContractor {
   companyName: string;
   trade: string;
   regions: string[];
+  languages: string[];
 }
 
 export interface DemoData {
@@ -58,18 +59,25 @@ export async function seedDemoData(pool: pg.Pool, data: DemoData): Promise<SeedS
     for (const contractor of data.contractors) {
       const userId = await upsertUser(contractor.email, 'contractor');
       await client.query(
-        `INSERT INTO contractors (user_id, company_name, trade, regions)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (user_id) DO NOTHING`,
-        [userId, contractor.companyName, contractor.trade, contractor.regions],
+        // A database seeded before migration 010 has these contractors with no languages:
+        // fill those in, but never overwrite a list someone has set.
+        `INSERT INTO contractors (user_id, company_name, trade, regions, languages)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (user_id) DO UPDATE SET languages = EXCLUDED.languages
+           WHERE contractors.languages = '{}'`,
+        [userId, contractor.companyName, contractor.trade, contractor.regions, contractor.languages],
       );
     }
 
     // Weekday evenings at 17:00 and Saturday mornings at 9:00 and 10:30, local time, for
     // every demo contractor. The unique (contractor_id, starts_at) index skips existing ones.
+    // `day::date + t.at` is a wall-clock time with no zone, and AT TIME ZONE then reads it as
+    // local time. Without the ::date, generate_series yields UTC midnights (timestamptz), AT
+    // TIME ZONE converts the other way, and every slot landed 10 hours early (17:00 at 7:00).
     const slots = await client.query(
       `INSERT INTO slots (contractor_id, starts_at, ends_at)
-       SELECT c.id, (day + t.at) AT TIME ZONE $3, (day + t.at + interval '1 hour') AT TIME ZONE $3
+       SELECT c.id, (day::date + t.at) AT TIME ZONE $3,
+              (day::date + t.at + interval '1 hour') AT TIME ZONE $3
        FROM contractors c
        JOIN users u ON u.id = c.user_id
        CROSS JOIN generate_series(
@@ -78,7 +86,7 @@ export async function seedDemoData(pool: pg.Pool, data: DemoData): Promise<SeedS
          interval '1 day') AS day
        JOIN (VALUES (1, time '17:00'), (2, time '17:00'), (3, time '17:00'), (4, time '17:00'),
                     (5, time '17:00'), (6, time '09:00'), (6, time '10:30')) AS t(dow, at)
-         ON t.dow = extract(isodow FROM day)
+         ON t.dow = extract(isodow FROM day::date)
        WHERE lower(u.email) = ANY ($1::text[])
        ON CONFLICT (contractor_id, starts_at) DO NOTHING`,
       [data.contractors.map((c) => c.email.toLowerCase()), data.days, data.timeZone],

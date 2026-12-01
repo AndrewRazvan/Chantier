@@ -29,6 +29,8 @@ export interface Contractor {
   name: string;
   trade: string;
   regions: string[];
+  /** Added in API 0.3.0, so optional. Empty when the contractor has not said. */
+  languages?: string[];
 }
 
 export interface Slot {
@@ -80,8 +82,9 @@ export function getProject(id: string) {
 
 // Contractors and slots
 
-export async function searchContractors(trade: string, region: string): Promise<Contractor[]> {
-  const query = new URLSearchParams({ trade, region });
+/** `language` is an ISO 639-1 code, or empty for any language. */
+export async function searchContractors(trade: string, region: string, language = ''): Promise<Contractor[]> {
+  const query = new URLSearchParams({ trade, region, ...(language ? { language } : {}) });
   return (await authedFetch<{ contractors: Contractor[] }>(`/v1/contractors?${query}`)).contractors;
 }
 
@@ -91,9 +94,17 @@ export async function listOpenSlots(contractorId: string): Promise<Slot[]> {
   return (await authedFetch<{ slots: Slot[] }>(path)).slots;
 }
 
-/** The signed-in contractor's own times for the next 14 days, whatever their status. */
-export async function listMySlots(): Promise<Slot[]> {
-  return (await authedFetch<{ slots: Slot[] }>('/v1/contractors/me/slots')).slots;
+/**
+ * The signed-in contractor's own times, whatever their status: from `from` (inclusive) to
+ * `to` (exclusive), or the API's default of the next 14 days.
+ */
+export async function listMySlots(from?: Date, to?: Date): Promise<Slot[]> {
+  const query = new URLSearchParams({
+    ...(from ? { from: from.toISOString() } : {}),
+    ...(to ? { to: to.toISOString() } : {}),
+  });
+  const path = `/v1/contractors/me/slots${query.size ? `?${query}` : ''}`;
+  return (await authedFetch<{ slots: Slot[] }>(path)).slots;
 }
 
 /**

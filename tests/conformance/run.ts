@@ -201,6 +201,17 @@ async function contractors() {
   await check('GET /v1/contractors refuses an out-of-range limit with 422', async () => {
     expectStatus(await search({ limit: '0' }), 422, 'validation_error');
   });
+  await check('GET /v1/contractors filters by language (0.3.0)', async () => {
+    const reply = await search({ language: 'fr' });
+    expectStatus(reply, 200);
+    expectTrue(
+      reply.body.contractors.every((c: { languages?: string[] }) => c.languages?.includes('fr')),
+      'a contractor without fr came back',
+    );
+  });
+  await check('GET /v1/contractors refuses a malformed language with 422', async () => {
+    expectStatus(await search({ language: 'French' }), 422, 'validation_error');
+  });
 }
 
 async function projects() {

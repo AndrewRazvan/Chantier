@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { RequireRole } from '@/components/session';
 import { ErrorNote } from '@/components/status';
 import type { Session } from '@/lib/api';
+import { LANGUAGES, languageName } from '@/lib/catalog';
 import { errorMessage, formatDateTime } from '@/lib/format';
 import {
   createBooking,
@@ -31,6 +32,7 @@ function FindContractor(_: { session: Session }) {
   const [listings, setListings] = useState<Listing[]>([]);
   const [selected, setSelected] = useState<Slot | null>(null);
   const [note, setNote] = useState('');
+  const [language, setLanguage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -41,7 +43,7 @@ function FindContractor(_: { session: Session }) {
       setError('This task could not be found.');
       return;
     }
-    const contractors = await searchContractors(currentTask.trade, current.region);
+    const contractors = await searchContractors(currentTask.trade, current.region, language);
     const loaded = await Promise.all(
       contractors.map(async (contractor) => ({
         contractor,
@@ -51,7 +53,7 @@ function FindContractor(_: { session: Session }) {
     setProject(current);
     setTask(currentTask);
     setListings(loaded);
-  }, [id, taskId]);
+  }, [id, taskId, language]);
 
   useEffect(() => {
     load().catch((failure: unknown) => setError(errorMessage(failure)));
@@ -92,13 +94,31 @@ function FindContractor(_: { session: Session }) {
       </p>
       <ErrorNote message={error} />
 
+      <div className="narrow" style={{ marginBottom: 24 }}>
+        <label htmlFor="language">Language</label>
+        <select id="language" value={language} onChange={(event) => setLanguage(event.target.value)}>
+          <option value="">Any language</option>
+          {LANGUAGES.map((code) => (
+            <option key={code} value={code}>
+              {languageName(code)}
+            </option>
+          ))}
+        </select>
+      </div>
+
       {listings.length === 0 && (
-        <p className="empty">No {task.trade} contractors serve {project.region} yet.</p>
+        <p className="empty">
+          No {task.trade} contractors serve {project.region}
+          {language ? ` in ${languageName(language)}` : ''} yet.
+        </p>
       )}
 
       {listings.map(({ contractor, slots }) => (
         <section className="contractor" key={contractor.id}>
           <h2>{contractor.name}</h2>
+          {contractor.languages && contractor.languages.length > 0 && (
+            <p className="row-meta">Speaks {contractor.languages.map(languageName).join(', ')}</p>
+          )}
           {slots.length === 0 ? (
             <p className="row-meta">No open times right now.</p>
           ) : (
