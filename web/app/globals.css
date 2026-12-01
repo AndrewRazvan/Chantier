@@ -828,6 +828,15 @@ form > .button {
   gap: 0 16px;
 }
 
+.draft-note {
+  margin: -16px 0 28px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--tint);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 520px) {
   .account-email {
     display: none;
