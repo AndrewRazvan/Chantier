@@ -18,10 +18,13 @@ export function Header() {
   const pathname = usePathname();
   const router = useRouter();
 
+  // The front page draws its own header over the hero.
+  if (pathname === '/') return null;
+
   return (
     <header className="site-header">
       <div className="site-header-inner">
-        <Link className="wordmark" href={session ? homeFor(session.role) : '/login'}>
+        <Link className="wordmark" href={session ? homeFor(session.role) : '/'}>
           Chantier
         </Link>
         {session && (
