@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { homeFor } from '@/components/session';
 import { ErrorNote } from '@/components/status';
 import { signUp, type Role } from '@/lib/api';
 import { errorMessage } from '@/lib/format';
+import { readDraft } from '@/lib/draft';
 import { LANGUAGES, REGIONS, TRADES, languageName } from '@/lib/catalog';
 
 export default function RegisterPage() {
@@ -21,6 +22,15 @@ export default function RegisterPage() {
   const [otherTrades, setOtherTrades] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [job, setJob] = useState('');
+
+  // Read after hydration: the job lives in sessionStorage, the role in the query string.
+  useEffect(() => {
+    setJob(readDraft()?.description ?? '');
+    if (new URLSearchParams(window.location.search).get('role') === 'contractor') {
+      setRole('contractor');
+    }
+  }, []);
 
   function toggleOtherTrade(name: string) {
     setOtherTrades((current) =>
@@ -65,6 +75,7 @@ export default function RegisterPage() {
     <div className="narrow">
       <h1 className="page-title">Create an account</h1>
       <p className="lead">Homeowners plan and book. Contractors publish their availability.</p>
+      {job && role === 'homeowner' && <blockquote className="draft-note">{job}</blockquote>}
       <form onSubmit={submit}>
         <ErrorNote message={error} />
         <fieldset>

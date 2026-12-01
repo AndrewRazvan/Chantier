@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { homeFor } from '@/components/session';
 import { ErrorNote } from '@/components/status';
 import { signIn } from '@/lib/api';
+import { readDraft } from '@/lib/draft';
 import { errorMessage } from '@/lib/format';
 
 export default function LoginPage() {
@@ -14,6 +15,10 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [job, setJob] = useState('');
+
+  // The job typed on the front page, read after hydration because it lives in sessionStorage.
+  useEffect(() => setJob(readDraft()?.description ?? ''), []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -31,7 +36,12 @@ export default function LoginPage() {
   return (
     <div className="narrow">
       <h1 className="page-title">Sign in</h1>
-      <p className="lead">Plan a job around the house and book the right contractors.</p>
+      <p className="lead">
+        {job
+          ? 'Sign in, or create an account, and we\'ll plan your job.'
+          : 'Plan a job around the house and book the right contractors.'}
+      </p>
+      {job && <blockquote className="draft-note">{job}</blockquote>}
       <form onSubmit={submit}>
         <ErrorNote message={error} />
         <div>

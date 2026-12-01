@@ -15,7 +15,10 @@ export const TRADES = [
   'cleaning',
 ];
 
-/** Languages offered in the forms, as ISO 639-1 codes. The API accepts any two-letter code. */
+/**
+ * Languages offered in the forms, as ISO 639-1 codes: a sample for the test front end, not a rule.
+ * The seed contractors speak fr, en, es, ar, pt and it. The API accepts any two-letter code.
+ */
 export const LANGUAGES = ['fr', 'en', 'es', 'ar', 'zh', 'pt', 'it'];
 
 const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });

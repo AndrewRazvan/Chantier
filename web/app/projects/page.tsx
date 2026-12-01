@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { JobPrompt } from '@/components/job-prompt';
 import { RequireRole } from '@/components/session';
 import { ErrorNote } from '@/components/status';
 import type { Session } from '@/lib/api';
 import { errorMessage, formatDate } from '@/lib/format';
 import { REGIONS } from '@/lib/catalog';
+import { clearDraft, readDraft } from '@/lib/draft';
 import { createProject, listProjects, type PlanStatus, type Project } from '@/lib/chantier';
 
 const PLAN_LABELS: Record<PlanStatus, string> = {
@@ -19,8 +21,13 @@ const PLAN_LABELS: Record<PlanStatus, string> = {
 function Projects(_: { session: Session }) {
   const router = useRouter();
   const [projects, setProjects] = useState<Project[]>([]);
-  const [description, setDescription] = useState('');
-  const [region, setRegion] = useState(REGIONS[0]!);
+  // Rendered only in the browser (behind RequireRole), so the front page's draft can be read here.
+  const [draft] = useState(readDraft);
+  const [description, setDescription] = useState(draft?.description ?? '');
+  const [region, setRegion] = useState(
+    draft && REGIONS.includes(draft.region) ? draft.region : REGIONS[0]!,
+  );
+  const addressField = useRef<HTMLInputElement>(null);
   const [address, setAddress] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,12 +38,17 @@ function Projects(_: { session: Session }) {
       .catch((failure: unknown) => setError(errorMessage(failure)));
   }, []);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  // Coming from the front page, the job and region are filled in: the address is what's left.
+  useEffect(() => {
+    if (draft) addressField.current?.focus();
+  }, [draft]);
+
+  async function submit() {
     setBusy(true);
     setError('');
     try {
       const project = await createProject({ description, region, address });
+      clearDraft();
       router.push(`/projects/${project.id}`);
     } catch (failure) {
       setError(errorMessage(failure));
@@ -46,56 +58,45 @@ function Projects(_: { session: Session }) {
 
   return (
     <>
-      <h1 className="page-title">What needs doing?</h1>
-      <p className="lead">Describe the job and we&apos;ll work out the trades and the order.</p>
-      <form onSubmit={submit}>
-        <ErrorNote message={error} />
-        <div>
-          <label htmlFor="description">The job</label>
-          <textarea
-            id="description"
-            required
-            maxLength={2000}
-            aria-describedby="description-help"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-          <span className="help" id="description-help">
-            For example: redo my kitchen and move the sink to the island.
-          </span>
+      <section className="compose" aria-labelledby="compose-title">
+        <div className="hero-wash compose-wash" aria-hidden="true" />
+        <h1 id="compose-title" className="hero-title compose-title">
+          What needs doing?
+        </h1>
+        <p className="hero-subtitle">Describe the job and we&apos;ll work out the trades and the order.</p>
+        <div className="compose-error">
+          <ErrorNote message={error} />
         </div>
-        <div className="field-row">
-          <div>
-            <label htmlFor="region">Region</label>
-            <select
-              id="region"
-              value={region}
-              onChange={(event) => setRegion(event.target.value)}
-            >
-              {REGIONS.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="address">Address</label>
+        <JobPrompt
+          description={description}
+          onDescriptionChange={setDescription}
+          region={region}
+          onRegionChange={setRegion}
+          onSubmit={submit}
+          busy={busy}
+          sendLabel="Build my plan"
+        >
+          <label className="prompt-address">
+            <span className="visually-hidden">Address</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" />
+              <circle cx="12" cy="10" r="2.25" />
+            </svg>
             <input
-              id="address"
+              ref={addressField}
               required
               autoComplete="street-address"
+              placeholder="Street address"
               aria-describedby="address-help"
               value={address}
               onChange={(event) => setAddress(event.target.value)}
             />
-            <span className="help" id="address-help">
-              Only shared with contractors you book.
-            </span>
-          </div>
-        </div>
-        <button className="button" disabled={busy}>
-          {busy ? 'Saving…' : 'Build my plan'}
-        </button>
-      </form>
+          </label>
+        </JobPrompt>
+        <p className="compose-help" id="address-help">
+          Your address is only shared with contractors you book.
+        </p>
+      </section>
 
       <section className="section">
         <h2>Your projects</h2>
