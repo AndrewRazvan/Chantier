@@ -1190,6 +1190,107 @@ body:has(.landing) .site-footer {
   }
 }
 
+/* The address sits in the prompt's bottom bar on the projects page. */
+.prompt-address {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 34px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid rgb(143 64 20 / 0.22);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font-weight: 400;
+  cursor: text;
+}
+
+.prompt-address:focus-within {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.prompt-address svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.prompt-address input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 1rem;
+}
+
+.prompt-address input::placeholder {
+  color: #5b626a;
+}
+
+/* Projects page: the same prompt in a shorter panel. */
+.compose {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 48px 20px 28px;
+  border-radius: 18px;
+  overflow: hidden;
+  text-align: center;
+}
+
+/* Cream above the heading, terracotta behind the prompt, pale apricot under it for the note. */
+.compose-wash {
+  background:
+    radial-gradient(45% 45% at 50% 100%, rgb(254 238 225 / 0.95), rgb(254 238 225 / 0) 100%),
+    radial-gradient(40% 50% at 0% 72%, rgb(185 83 31 / 0.6), rgb(185 83 31 / 0) 100%),
+    radial-gradient(40% 50% at 100% 72%, rgb(185 83 31 / 0.6), rgb(185 83 31 / 0) 100%),
+    linear-gradient(
+      180deg,
+      var(--cream) 0%,
+      var(--cream) 20%,
+      #f7e4d6 36%,
+      #eba57c 54%,
+      #d6763f 68%,
+      #e3976a 82%,
+      #f3c7a9 100%
+    );
+}
+
+.compose-title {
+  font-size: clamp(2rem, 1.6vw + 1.25rem, 2.75rem);
+}
+
+.compose-error {
+  width: 100%;
+  max-width: 680px;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.compose-error:empty {
+  display: none;
+}
+
+.compose .prompt {
+  margin-top: 28px;
+}
+
+.compose-help {
+  margin-top: 14px;
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+
 @media (max-width: 760px) {
   .landing-header {
     grid-template-columns: 1fr auto;
@@ -1205,6 +1306,15 @@ body:has(.landing) .site-footer {
 
   .prompt {
     border-radius: 22px;
+  }
+
+  .prompt-bar {
+    flex-wrap: wrap;
+  }
+
+  .prompt-address {
+    order: 3;
+    flex-basis: 100%;
   }
 }
 
