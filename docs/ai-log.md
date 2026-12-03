@@ -72,6 +72,6 @@ Real cases where an AI assistant's output was wrong, incomplete or unsafe, and w
 
 **What we changed.** Added a hover rule for the selected state, and changed the check to wait for the transition and require the exact expected colors: white text on the dark ink color.
 
-## To add: Mohamad Addasi and Mijan Ullah
+## To add: Mohamad Addasi
 
-Add at least one real case each, in the same format: the prompt, what the AI produced, what was wrong, and what you changed. Good candidates are places where you had to correct AI-written code or explanations in the contract, the conformance check, the booking claim, idempotency or the race script.
+Add at least one real case, in the same format: the prompt, what the AI produced, what was wrong, and what you changed. Good candidates are places where you had to correct AI-written code or explanations in the contract, the conformance check, the booking claim, idempotency or the race script.
