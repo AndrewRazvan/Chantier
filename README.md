@@ -7,7 +7,33 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** complete for the Dec 3 code freeze. `openapi/openapi.yaml` describes every `/v1` operation and all of them are built: auth, contractor search (`GET /v1/contractors`, with the optional `languages` field and `?language=` filter added in contract 0.3.0, and several `trades` per contractor in 0.4.0), contractor profile changes (`PATCH /v1/contractors/me`), projects (`POST`/`GET /v1/projects`, with a plan written by the worker: from an LLM when `LLM_API_KEY` is set, else from rule-based templates), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings` and `GET /v1/bookings/{id}`, confirm and decline); `POST /v1/projects` and `POST /v1/bookings` are rate limited per user. `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. When a hold runs out unanswered, the worker's sweeper expires the booking, releases the slot and emails the homeowner other open visits. `docker compose up` seeds demo accounts and two weeks of slots. The test front end runs the whole workflow against the API. The whole stack is live on Railway (see Live deployment).
+> **Status:** complete for the Dec 3 code freeze, and live on Railway (see Live deployment).
+
+## Features
+
+**For homeowners**
+- Describe a job in plain words. The worker turns it into an ordered, trade-by-trade plan, written by an LLM (Groq) or, if that fails, by rule-based templates.
+- Search contractors by trade, region and language, and see their open visit slots.
+- Book one site visit per task. The booking holds the slot until the contractor answers or the hold runs out.
+- Follow every booking and its status.
+
+**For contractors**
+- Register a company with its trades, service regions and languages, and change them later.
+- Publish visit slots from a week calendar, once or weekly.
+- Confirm or decline booking requests, each of which is also emailed to them.
+
+**For the AI planning agent**
+- Read-only contractor search, the one operation exposed to it as a tool.
+
+**Under the hood**
+- An OpenAPI 3.1 contract for every `/v1` operation, checked against the running service by `npm run conformance`, with two backward-compatible changes (0.3.0 languages, 0.4.0 trades).
+- No double booking: the slot is claimed with one conditional `UPDATE`, backed by a partial unique index. `npm run race` reproduces the race and shows it prevented.
+- An `Idempotency-Key` on bookings and slot publishing, so a retry replays the original 201.
+- RS256 JWTs with refresh tokens, Argon2id passwords, and per-user authorization in the service layer: someone else's resource is a 404.
+- Notifications through an outbox. The worker emails through Mailpit with an idempotency key, retries with backoff, dead-letters after six attempts and emails the homeowner other open visits.
+- A sweeper that expires unanswered holds, reopens the slot and tells the homeowner.
+- Per-user rate limits on creating projects and bookings (`429` with `Retry-After`).
+- `/healthz` and `/readyz`, structured JSON logs with a correlation ID, configuration from the environment, and Docker Compose for the whole stack.
 
 ## Deadlines
 
@@ -99,7 +125,7 @@ How it is set up, so it can be rebuilt or changed:
 - The services talk over Railway's private network: `DATABASE_URL` is `${{Postgres.DATABASE_URL}}`, the worker's `MAILPIT_URL` is `http://${{mailpit.RAILWAY_PRIVATE_DOMAIN}}:8025`, and the front end's `API_ORIGIN` is `http://${{Chantier.RAILWAY_PRIVATE_DOMAIN}}:${{Chantier.PORT}}`. `MP_SEND_API_AUTH_ACCEPT_ANY` lets the worker send without the inbox login.
 - This configuration lives in Railway, not in the repo. To populate the live demo homeowner's projects, run `npm run demo-data` with `DEMO_BASE_URL` set to the API's URL and `DEMO_PASSWORD` to the live password.
 
-## Planned layout
+## Layout
 
 The layers are graded, so keep them in separate modules.
 
@@ -111,7 +137,7 @@ src/domain/    Business rules and per-user authorization
 src/data/      SQL and repositories
 src/worker/    Outbox sender, plan generator, hold-expiry sweeper
 tests/         Race, IDOR, idempotency, conformance
-scripts/       Race demo script
+scripts/       Race demo and demo data
 web/           Next.js test front end
 docs/ai-log.md Running AI collaboration log
 ```
