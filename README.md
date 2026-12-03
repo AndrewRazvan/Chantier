@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`, with the optional `languages` field and `?language=` filter added in contract 0.3.0, and several `trades` per contractor in 0.4.0), contractor profile changes (`PATCH /v1/contractors/me`), projects (`POST`/`GET /v1/projects`, with a plan written by the worker: from an LLM when `LLM_API_KEY` is set, else from rule-based templates), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings` and `GET /v1/bookings/{id}`, confirm and decline) are built, so every contracted operation now exists; `POST /v1/projects` and `POST /v1/bookings` are rate limited per user. `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. When a hold runs out unanswered, the worker's sweeper expires the booking, releases the slot and emails the homeowner other open visits. `docker compose up` seeds demo accounts and two weeks of slots. The test front end runs the whole workflow against the API. Update this line as the project moves.
+> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`, with the optional `languages` field and `?language=` filter added in contract 0.3.0, and several `trades` per contractor in 0.4.0), contractor profile changes (`PATCH /v1/contractors/me`), projects (`POST`/`GET /v1/projects`, with a plan written by the worker: from an LLM when `LLM_API_KEY` is set, else from rule-based templates), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings` and `GET /v1/bookings/{id}`, confirm and decline) are built, so every contracted operation now exists; `POST /v1/projects` and `POST /v1/bookings` are rate limited per user. `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. When a hold runs out unanswered, the worker's sweeper expires the booking, releases the slot and emails the homeowner other open visits. `docker compose up` seeds demo accounts and two weeks of slots. The test front end runs the whole workflow against the API. The whole stack is live on Railway (see Live deployment). Update this line as the project moves.
 
 ## Deadlines
 
@@ -76,6 +76,28 @@ The integration tests need a migrated Postgres:
 ```sh
 TEST_DATABASE_URL=postgres://chantier:change-me-locally@localhost:5433/chantier npm test
 ```
+
+## Live deployment
+
+The whole stack runs on Railway (project `modest-optimism`, environment `production`):
+
+| Service | URL | What it runs |
+|---|---|---|
+| `web` | https://web-production-c66adee7.up.railway.app | The Next.js front end. Start here. |
+| `Chantier` | https://chantier-production-0db29169.up.railway.app | The API, with Swagger UI at `/docs/` |
+| `worker` | none (private) | Plans, notification outbox, hold-expiry sweeper |
+| `mailpit` | https://mailpit-production-be65a77d.up.railway.app | The mock inbox, behind a login |
+| `Postgres` | none (private) | Railway's managed Postgres |
+
+The demo accounts are the same as locally. Their password (`DEMO_PASSWORD`) and the Mailpit login (`MP_UI_AUTH`) are set as variables on the `Chantier` and `mailpit` services; ask a founder rather than writing them here.
+
+How it is set up, so it can be rebuilt or changed:
+
+- `Chantier` and `worker` build from the root `Dockerfile`; `web` builds from `web/` with Railway's own builder. All three deploy from `main` on every push.
+- `Chantier` starts with `node dist/tools/generate-jwt-key.js && npm run migrate && node dist/tools/seed.js && exec node dist/server.js`, the same steps as `docker compose up`, and Railway checks `/readyz` before sending traffic. The key lives in the container, so a redeploy of the API makes a new one and signs everyone out.
+- `worker` starts with `node dist/worker/index.js` and plans with the LLM because `LLM_API_KEY` and `LLM_MODEL` are set on it.
+- The services talk over Railway's private network: `DATABASE_URL` is `${{Postgres.DATABASE_URL}}`, the worker's `MAILPIT_URL` is `http://${{mailpit.RAILWAY_PRIVATE_DOMAIN}}:8025`, and the front end's `API_ORIGIN` is `http://${{Chantier.RAILWAY_PRIVATE_DOMAIN}}:${{Chantier.PORT}}`. `MP_SEND_API_AUTH_ACCEPT_ANY` lets the worker send without the inbox login.
+- This configuration lives in Railway, not in the repo. To populate the live demo homeowner's projects, run `npm run demo-data` with `DEMO_BASE_URL` set to the API's URL and `DEMO_PASSWORD` to the live password.
 
 ## Planned layout
 
