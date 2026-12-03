@@ -41,6 +41,8 @@ Demo accounts, all with the `DEMO_PASSWORD` from `.env`:
 | `other-homeowner@demo.chantier.test` | A second homeowner, for showing cross-user requests refused |
 | `plumbing@demo.chantier.test`, `electrical@demo.chantier.test`, ... | One contractor per trade (see `src/tools/seed.ts`), with weekday 17:00 and Saturday 9:00 and 10:30 slots |
 
+For a demo or a video, `npm run demo-data` (with the stack running) gives the demo homeowner three more projects at the same house: a basement half booked, a backyard just started and a bathroom only planned. It goes through the API like the front end, so the worker plans them and the contractors confirm some visits. It is safe to rerun.
+
 Mailpit's inbox is at http://localhost:8025. A booking sends the contractor a message once the worker is up.
 
 To run the test front end at http://localhost:3001, with the API running:

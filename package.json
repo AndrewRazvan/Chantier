@@ -19,6 +19,7 @@
     "lint:openapi": "redocly lint openapi/openapi.yaml",
     "conformance": "tsx tests/conformance/run.ts",
     "race": "tsx --env-file=.env scripts/race.ts",
+    "demo-data": "tsx --env-file=.env scripts/demo-data.ts",
     "keys": "tsx --env-file=.env src/tools/generate-jwt-key.ts",
     "seed": "tsx --env-file=.env src/tools/seed.ts"
   },
