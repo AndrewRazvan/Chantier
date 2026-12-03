@@ -7,7 +7,7 @@ Chantier lets Quebec homeowners turn any job around the house (a renovation, a l
 **Company:** Chantier, SOEN 387 Fall 2026, Section F
 **Team:** RawData (4 founders): Mohamad Addasi, Anthony Lim, Mijan Ullah, Andrew Ungureanu
 
-> **Status:** foundation and authentication running. The schema is in place for users, contractors, projects, tasks, slots and bookings, and `openapi/openapi.yaml` describes every `/v1` operation. Auth, contractor search (`GET /v1/contractors`, with the optional `languages` field and `?language=` filter added in contract 0.3.0, and several `trades` per contractor in 0.4.0), contractor profile changes (`PATCH /v1/contractors/me`), projects (`POST`/`GET /v1/projects`, with a plan written by the worker: from an LLM when `LLM_API_KEY` is set, else from rule-based templates), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings` and `GET /v1/bookings/{id}`, confirm and decline) are built, so every contracted operation now exists; `POST /v1/projects` and `POST /v1/bookings` are rate limited per user. `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. When a hold runs out unanswered, the worker's sweeper expires the booking, releases the slot and emails the homeowner other open visits. `docker compose up` seeds demo accounts and two weeks of slots. The test front end runs the whole workflow against the API. Update this line as the project moves.
+> **Status:** complete for the Dec 3 code freeze. `openapi/openapi.yaml` describes every `/v1` operation and all of them are built: auth, contractor search (`GET /v1/contractors`, with the optional `languages` field and `?language=` filter added in contract 0.3.0, and several `trades` per contractor in 0.4.0), contractor profile changes (`PATCH /v1/contractors/me`), projects (`POST`/`GET /v1/projects`, with a plan written by the worker: from an LLM when `LLM_API_KEY` is set, else from rule-based templates), slots (publish with idempotency keys, public and own listings) and bookings (`POST /v1/bookings` with idempotency keys, `GET /v1/bookings` and `GET /v1/bookings/{id}`, confirm and decline); `POST /v1/projects` and `POST /v1/bookings` are rate limited per user. `npm run conformance` runs the whole workflow end to end and `npm run race` shows the slot race prevented. Claiming a slot also writes an outbox row. The worker delivers it through Mailpit with an `Idempotency-Key`, retries with backoff, and on the sixth failure dead-letters it and emails the homeowner other open visits. When a hold runs out unanswered, the worker's sweeper expires the booking, releases the slot and emails the homeowner other open visits. `docker compose up` seeds demo accounts and two weeks of slots. The test front end runs the whole workflow against the API. The whole stack is live on Railway (see Live deployment).
 
 ## Deadlines
 
@@ -40,6 +40,8 @@ Demo accounts, all with the `DEMO_PASSWORD` from `.env`:
 | `homeowner@demo.chantier.test` | Homeowner with a planned kitchen project in Laval |
 | `other-homeowner@demo.chantier.test` | A second homeowner, for showing cross-user requests refused |
 | `plumbing@demo.chantier.test`, `electrical@demo.chantier.test`, ... | One contractor per trade (see `src/tools/seed.ts`), with weekday 17:00 and Saturday 9:00 and 10:30 slots |
+
+For a demo or a video, `npm run demo-data` (with the stack running) gives the demo homeowner three more projects at the same house: a basement half booked, a backyard just started and a bathroom only planned. It goes through the API like the front end, so the worker plans them and the contractors confirm some visits. It is safe to rerun.
 
 Mailpit's inbox is at http://localhost:8025. A booking sends the contractor a message once the worker is up.
 
@@ -74,6 +76,28 @@ The integration tests need a migrated Postgres:
 ```sh
 TEST_DATABASE_URL=postgres://chantier:change-me-locally@localhost:5433/chantier npm test
 ```
+
+## Live deployment
+
+The whole stack runs on Railway (project `modest-optimism`, environment `production`):
+
+| Service | URL | What it runs |
+|---|---|---|
+| `web` | https://web-production-c66adee7.up.railway.app | The Next.js front end. Start here. |
+| `Chantier` | https://chantier-production-0db29169.up.railway.app | The API, with Swagger UI at `/docs/` |
+| `worker` | none (private) | Plans, notification outbox, hold-expiry sweeper |
+| `mailpit` | https://mailpit-production-be65a77d.up.railway.app | The mock inbox, behind a login |
+| `Postgres` | none (private) | Railway's managed Postgres |
+
+The demo accounts are the same as locally. Their password (`DEMO_PASSWORD`) and the Mailpit login (`MP_UI_AUTH`) are set as variables on the `Chantier` and `mailpit` services; ask a founder rather than writing them here.
+
+How it is set up, so it can be rebuilt or changed:
+
+- `Chantier` and `worker` build from the root `Dockerfile`; `web` builds from `web/` with Railway's own builder. All three deploy from `main` on every push.
+- `Chantier` starts with `node dist/tools/generate-jwt-key.js && npm run migrate && node dist/tools/seed.js && exec node dist/server.js`, the same steps as `docker compose up`, and Railway checks `/readyz` before sending traffic. The key lives in the container, so a redeploy of the API makes a new one and signs everyone out.
+- `worker` starts with `node dist/worker/index.js` and plans with the LLM because `LLM_API_KEY` and `LLM_MODEL` are set on it.
+- The services talk over Railway's private network: `DATABASE_URL` is `${{Postgres.DATABASE_URL}}`, the worker's `MAILPIT_URL` is `http://${{mailpit.RAILWAY_PRIVATE_DOMAIN}}:8025`, and the front end's `API_ORIGIN` is `http://${{Chantier.RAILWAY_PRIVATE_DOMAIN}}:${{Chantier.PORT}}`. `MP_SEND_API_AUTH_ACCEPT_ANY` lets the worker send without the inbox login.
+- This configuration lives in Railway, not in the repo. To populate the live demo homeowner's projects, run `npm run demo-data` with `DEMO_BASE_URL` set to the API's URL and `DEMO_PASSWORD` to the live password.
 
 ## Planned layout
 
@@ -156,7 +180,7 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 - [x] `GET /bookings/{id}` (the `Location` header points to it) and a way for contractors to list pending bookings. In the contract as `GET /bookings/{id}` and `GET /bookings?status=pending_confirmation`.
 - [x] Address and region on projects
 - [x] Set contractor trades and regions: `PATCH /v1/contractors/me` (contract 0.4.0)
-- [ ] Delete or move a slot
+- [ ] Delete or move a slot. Not built for the freeze: a published slot stays until it passes, and a contractor turns down a request by declining the booking. Listed as a limitation in the report.
 
 **Required by the course brief, absent from the proposal**
 - [x] Conformance check of the running service against the OpenAPI file (linting is not enough): `npm run conformance`
@@ -167,7 +191,7 @@ These are gaps found while reviewing the proposal against the course brief. Reso
 - [x] Idempotency key on the foreign call (Mailpit will not dedupe)
 - [x] One error handler: never crash, never leak a stack trace, including on malformed JSON
 
-**Open question:** hold-then-confirm or final on creation. The current plan keeps the hold unless the committee said otherwise.
+**Decided:** hold-then-confirm. A booking holds the slot until the contractor confirms or declines it, or the hold expires (see Hold expiry).
 
 ## Roadmap
 
@@ -195,7 +219,7 @@ Every founder must still be able to explain and change any part of the service.
 | Founder | Milestone (Nov 12) | Final (Dec 3) |
 |---|---|---|
 | Andrew Ungureanu | Repo scaffold, Docker Compose, schema migration 001, error handler, health checks, correlation-ID logs, auth, cross-user (IDOR) tests | Rate limiting, hold expiry and compensation, forged-token demo, security self-review, demo run-through, report assembly |
-| Mohamad Addasi | OpenAPI contract, conformance check, contractor search | LLM plan worker with template fallback, `languages` change (migration 005) |
+| Mohamad Addasi | OpenAPI contract, conformance check, contractor search | LLM plan worker with template fallback, `languages` change (migration 010) |
 | Anthony Lim | Projects and tasks, slot publishing and listing, seed data | Next.js test front end |
 | Mijan Ullah | `POST /bookings`, confirm/decline, idempotency (migration 004), race script | Outbox worker, retries, notification failure handling |
 
